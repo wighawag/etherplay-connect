@@ -17,7 +17,13 @@
 // isolation: four assertions that each pass alone can still describe one value.
 
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import {createConnection, ConnectionFailure, type Connection, type ConnectionFailureReason} from '../src/index.js';
+import {
+	createConnection,
+	ConnectionFailure,
+	WalletTimeoutError,
+	type Connection,
+	type ConnectionFailureReason,
+} from '../src/index.js';
 import {installLockableWallet, type LockableWallet} from './fixtures/lockable-wallet.js';
 
 const chainInfo = {
@@ -431,6 +437,36 @@ describe('a connection failure says why', () => {
 		expect((ensuring.error as Error).message).toContain('walletHost');
 		expect((ensuring.error as ConnectionFailure).cause).toBeInstanceOf(Error);
 	});
+
+	for (const request of ['eth_chainId', 'eth_accounts'] as const) {
+		it(`calls a wallet that does not answer ${request} in time \`wallet-unresponsive\``, async () => {
+			// A SLOW WALLET IS NOT A BROKEN ONE. A burner on a local dev node that serves one request
+			// at a time answers late while a heavy read runs; it used to land on `failed` with the raw
+			// "Promise timed out after 5000ms", which an app could only recognise by matching words.
+			// The timeout itself is unchanged: 5 s, then the attempt fails.
+			const w = install();
+			const {connection, snapshot} = store();
+			await vi.advanceTimersByTimeAsync(200);
+			const release = w.holdNext(request);
+
+			const ensuring = watch(connection.ensureConnected('WalletConnected', {type: 'wallet', name: 'Main Wallet'}));
+			await vi.advanceTimersByTimeAsync(4900);
+			expect(ensuring.settled, 'gave up before its 5 s').toBe('no');
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(reasonOf(ensuring)).toBe('wallet-unresponsive');
+			expect((ensuring.error as Error).message).toBe('The wallet did not answer in time.');
+			const cause = (ensuring.error as ConnectionFailure).cause as WalletTimeoutError;
+			expect(cause).toBeInstanceOf(WalletTimeoutError);
+			expect(cause.name).toBe('TimeoutError');
+			expect(cause.timeoutMs).toBe(5000);
+			expect(cause.request).toBe(request);
+			// The words anything already matching on keeps working.
+			expect(cause.message).toBe('Promise timed out after 5000ms');
+			expect(snapshot().error.reason).toBe('wallet-unresponsive');
+			release();
+		});
+	}
 
 	it('gives the resting error and the thrown failure the same reason', async () => {
 		// They describe ONE event, so they carry one label: the thrown failure COPIES the resting

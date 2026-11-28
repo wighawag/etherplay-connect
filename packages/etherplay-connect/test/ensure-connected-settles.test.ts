@@ -64,6 +64,7 @@ const REASONS: readonly ConnectionFailureReason[] = [
 	'unreachable',
 	'wallet-rejected',
 	'wallet-unavailable',
+	'wallet-unresponsive',
 	'no-accounts',
 	'cross-origin-blocked',
 	'host-refused',
@@ -82,7 +83,7 @@ const REASONS: readonly ConnectionFailureReason[] = [
  *
  * It is NOT a safety net that catches a new failure path shipping unlabelled: it can only see paths
  * this matrix reaches, and today the matrix reaches no rejection except a cancellation. A new
- * failure path needs its own test in `test/failure-reasons.test.ts`, which is where each of the ten
+ * failure path needs its own test in `test/failure-reasons.test.ts`, which is where each of the eleven
  * members is pinned individually. (An earlier version of this comment claimed the safety net; it
  * was wrong, and the count below is what disproved it.)
  */
