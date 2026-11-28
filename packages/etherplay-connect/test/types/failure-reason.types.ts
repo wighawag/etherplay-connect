@@ -8,7 +8,7 @@
 //
 // What is pinned:
 //
-// 1. THE VOCABULARY IS EXACTLY THESE TEN MEMBERS. Adding one (or removing, or renaming one) fails
+// 1. THE VOCABULARY IS EXACTLY THESE ELEVEN MEMBERS. Adding one (or removing, or renaming one) fails
 //    here until the list is updated, which is the intended cost: a new member is a documented,
 //    minor-version event that consumers are told about, not something to slip in. It also keeps the
 //    runtime membership list in `test/ensure-connected-settles.test.ts` honest, since the two are
