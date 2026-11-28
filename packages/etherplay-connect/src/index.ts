@@ -15,7 +15,7 @@ import {writable} from 'sveltore';
 // services that receive the publication signature run, so keeping only what it accepts is the point.
 import {recoverAccount, type PublicKeySet} from 'delegated-identity';
 import {createPopupLauncher, type PopupPromise} from './popup.js';
-import {withTimeout} from './utils.js';
+import {withTimeout, WalletTimeoutError} from './utils.js';
 import {
 	fromEntropyKeyToMnemonic,
 	type OriginAccount,
@@ -36,6 +36,9 @@ import {
 	generateEcdhKeyPair,
 	exportPublicKeyB64,
 } from '@etherplay/connect-core';
+
+// The error a wallet call that did not answer in time rejects with: see `wallet-unresponsive`.
+export {WalletTimeoutError};
 
 export {
 	fromEntropyKeyToMnemonic,
@@ -416,6 +419,10 @@ type SignedIn<WalletProviderType, WS = WalletState<WalletProviderType>> =
  * - `wallet-unavailable` — the wallet cannot authorise accounts (EIP-1193 4100): read-only,
  *   locked, or not configured. Retrying the same prompt will not help; the user must act in the
  *   wallet.
+ * - `wallet-unresponsive` — the wallet did not answer a request (its chain id, its accounts) within
+ *   the time this library gives it (5 s). `cause` is a {@link WalletTimeoutError} naming the request.
+ *   It may be busy (a wallet on a local dev node that serves one request at a time answers late while
+ *   a heavy read runs), locked, or waiting for the user in another window. Offer a retry.
  * - `no-accounts` — the wallet answered the request with an empty account list. It looks like a
  *   refusal and is not one, which is why it does not alias onto `cancelled`.
  * - `cross-origin-blocked` — the wallet host refused a cross-origin request. The remedy is a
@@ -435,6 +442,7 @@ export type ConnectionFailureReason =
 	| 'unreachable'
 	| 'wallet-rejected'
 	| 'wallet-unavailable'
+	| 'wallet-unresponsive'
 	| 'no-accounts'
 	| 'cross-origin-blocked'
 	| 'host-refused'
@@ -782,8 +790,9 @@ export class ConnectionFailure extends Error {
  * before it published anything.
  *
  * Only shapes this library can actually VERIFY are mapped. EIP-1193 codes are a standard the wallet
- * and this library both agree on, and `cross-origin-blocked` is minted by `@etherplay/connect-core`
- * in this same repo. Everything else keeps its own words on `cause` and lands on the catch-all.
+ * and this library both agree on, `cross-origin-blocked` is minted by `@etherplay/connect-core`
+ * in this same repo, and a `WalletTimeoutError` is minted by this package's own `withTimeout`
+ * (matched by class, never by its message). Everything else keeps its own words on `cause` and lands on the catch-all.
  *
  * Note what this deliberately does NOT do: an unknown `{type}` does not become `host-refused` here,
  * because an arbitrary thrown object carrying a `type` is not evidence that a HOST refused
@@ -799,6 +808,9 @@ function reasonForError(err: unknown): ConnectionFailureReason {
 	}
 	if (code === 4100) {
 		return 'wallet-unavailable';
+	}
+	if (err instanceof WalletTimeoutError) {
+		return 'wallet-unresponsive';
 	}
 	if ((err as {type?: unknown} | undefined)?.type === 'cross-origin-blocked') {
 		return 'cross-origin-blocked';
@@ -1888,7 +1900,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 									}
 									const walletDetails = await waitForWallet(walletMechanism.name);
 									const walletProvider = walletDetails.walletProvider;
-									const chainIdAsHex = await withTimeout(walletProvider.getChainId());
+									const chainIdAsHex = await withTimeout(
+										walletProvider.getChainId(),
+										undefined,
+										undefined,
+										'eth_chainId',
+									);
 									if (autoConnectOvertaken()) {
 										return 'overtaken';
 									}
@@ -1897,7 +1914,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 									alwaysOnProviderWrapper.setWalletProvider(walletProvider.underlyingProvider);
 									watchForChainIdChange(_wallet.provider);
 									let accounts: `0x${string}`[] = [];
-									accounts = await withTimeout(walletProvider.getAccounts());
+									accounts = await withTimeout(walletProvider.getAccounts(), undefined, undefined, 'eth_accounts');
 									if (autoConnectOvertaken()) {
 										return 'overtaken';
 									}
@@ -1967,7 +1984,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 						const restore = waitForWallet(lastWallet.name)
 							.then(async (walletDetails: WalletHandle<WalletProviderType>): Promise<RestoreOutcome> => {
 								const walletProvider = walletDetails.walletProvider;
-								const chainIdAsHex = await withTimeout(walletProvider.getChainId());
+								const chainIdAsHex = await withTimeout(
+									walletProvider.getChainId(),
+									undefined,
+									undefined,
+									'eth_chainId',
+								);
 								if (autoConnectOvertaken()) {
 									return 'overtaken';
 								}
@@ -2020,7 +2042,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 						const restore = waitForWallet(lastWallet.name)
 							.then(async (walletDetails: WalletHandle<WalletProviderType>): Promise<RestoreOutcome> => {
 								const walletProvider = walletDetails.walletProvider;
-								const chainIdAsHex = await withTimeout(walletProvider.getChainId());
+								const chainIdAsHex = await withTimeout(
+									walletProvider.getChainId(),
+									undefined,
+									undefined,
+									'eth_chainId',
+								);
 								if (autoConnectOvertaken()) {
 									return 'overtaken';
 								}
@@ -2030,7 +2057,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 								watchForChainIdChange(_wallet.provider);
 
 								let accounts: `0x${string}`[] = [];
-								accounts = await withTimeout(walletProvider.getAccounts());
+								accounts = await withTimeout(walletProvider.getAccounts(), undefined, undefined, 'eth_accounts');
 								if (autoConnectOvertaken()) {
 									return 'overtaken';
 								}
@@ -2489,7 +2516,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		try {
 			const provider = $connection.wallet?.provider;
 			if (provider) {
-				let accounts = await withTimeout(provider.getAccounts());
+				let accounts = await withTimeout(provider.getAccounts(), undefined, undefined, 'eth_accounts');
 				// The answer is about the wallet that was asked. If the connection has moved to another
 				// one meanwhile, applying it marked the NEW wallet locked, for good: these polls only act
 				// on an empty answer, so nothing would ever mark it unlocked again. Provider identity
@@ -2819,7 +2846,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 						let landed = false;
 						try {
 							const provider = wallet.walletProvider;
-							const chainIdAsHex = await withTimeout(provider.getChainId());
+							const chainIdAsHex = await withTimeout(provider.getChainId(), undefined, undefined, 'eth_chainId');
 							if (overtaken()) {
 								return;
 							}
@@ -2832,7 +2859,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 							// TODO
 							alwaysOnProviderWrapper.setWalletProvider(_wallet.provider.underlyingProvider);
 							watchForChainIdChange(_wallet.provider);
-							let accounts = await withTimeout(provider.getAccounts());
+							let accounts = await withTimeout(provider.getAccounts(), undefined, undefined, 'eth_accounts');
 							if (overtaken()) {
 								return;
 							}
@@ -3020,7 +3047,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 							// provider). 4001 (User Rejected Request): the user actively declined in
 							// the wallet popup. Anything else is a genuine failure.
 							// The message picked per code below and the `reason` a consumer reads instead of
-							// re-deriving it are two lists over the same two codes. They agree today and nothing
+							// re-deriving it are two lists over the same three cases (4100, 4001, a wallet timeout). They agree today and nothing
 							// COUPLES them: a third message added here without a matching member in
 							// `reasonForError` would be prose the discriminant does not know about. Deriving the
 							// message from the reason would fix that and would change every message string, which
@@ -3032,6 +3059,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 									'The wallet is not authorized to provide accounts. It may be read-only, locked, or not yet configured.';
 							} else if (code === 4001) {
 								errorMessage = 'Connection request was declined.';
+							} else if (err instanceof WalletTimeoutError) {
+								errorMessage = 'The wallet did not answer in time.';
 							}
 							// If the user was upgrading from WalletChosen (they had already picked a
 							// wallet for reads and then tried to connect for accounts), a failed
@@ -3973,7 +4002,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		const choiceMark = ++flowTransitions;
 		try {
 			const provider = wallet.walletProvider;
-			const chainIdAsHex = await withTimeout(provider.getChainId());
+			const chainIdAsHex = await withTimeout(provider.getChainId(), undefined, undefined, 'eth_chainId');
 			if (flowTransitions !== choiceMark) {
 				yieldToNewerMove();
 				return;

@@ -31,6 +31,7 @@ const EVERY_REASON = {
 	unreachable: true,
 	'wallet-rejected': true,
 	'wallet-unavailable': true,
+	'wallet-unresponsive': true,
 	'no-accounts': true,
 	'cross-origin-blocked': true,
 	'host-refused': true,
@@ -43,7 +44,7 @@ const _restingError: ConnectionError = {message: 'failed to connect to wallet', 
 // @ts-expect-error - an error without a reason is not a `ConnectionError`
 const _unlabelledRestingError: ConnectionError = {message: 'failed to connect to wallet'};
 // ...and only a real member will do.
-// @ts-expect-error - 'user-cancelled' is not one of the ten
+// @ts-expect-error - 'user-cancelled' is not one of the eleven
 const _misspeltReason: ConnectionError = {message: 'nope', reason: 'user-cancelled'};
 
 // 3. Additive: the thrown failure carries the reason AND everything it carried before.
@@ -75,6 +76,8 @@ function describe(reason: ConnectionFailureReason): string {
 			return 'the wallet prompt was declined';
 		case 'wallet-unavailable':
 			return 'the wallet cannot authorise accounts';
+		case 'wallet-unresponsive':
+			return 'the wallet did not answer in time';
 		case 'no-accounts':
 			return 'the wallet offered no accounts';
 		case 'cross-origin-blocked':

@@ -20,13 +20,45 @@ export function createStorePromise<U, T, V extends Readable<T>>(
 }
 
 /**
+ * A wallet call that did not answer within its timeout.
+ *
+ * TYPED, so that a consumer can tell "the wallet did not answer in time" from every other failure
+ * without matching this library's wording: a connection failure caused by it carries the reason
+ * `wallet-unresponsive`. The message keeps the text `withTimeout` always used, so anything already
+ * logging or matching it is unaffected.
+ *
+ * A slow answer is not a broken wallet. A wallet backed by a local dev node that serves one request
+ * at a time answers late whenever a heavy read is in progress, and a locked or busy extension may
+ * not answer at all until the user looks at it, so this is worth a retry rather than a diagnosis.
+ */
+export class WalletTimeoutError extends Error {
+	override readonly name = 'TimeoutError';
+	/** How long the call was given, in milliseconds. */
+	readonly timeoutMs: number;
+	/** The wallet request that timed out (e.g. `eth_chainId`), when the caller named it. */
+	readonly request?: string;
+	constructor(timeoutMs: number, message?: string, request?: string) {
+		super(message || `Promise timed out after ${timeoutMs}ms`);
+		this.timeoutMs = timeoutMs;
+		this.request = request;
+	}
+}
+
+/**
  * Wraps any promise with a timeout
  * @param promise The promise to wrap with a timeout
  * @param timeoutMs Timeout in milliseconds
  * @param timeoutMessage Optional custom error message for timeout
- * @returns A new promise that resolves/rejects with the original promise result or times out
+ * @param request Optional name of the wallet request, carried on the {@link WalletTimeoutError}
+ * @returns A new promise that resolves/rejects with the original promise result, or rejects with a
+ *   {@link WalletTimeoutError} when it times out
  */
-export function withTimeout<T>(promise: Promise<T>, timeoutMs: number = 5000, timeoutMessage?: string): Promise<T> {
+export function withTimeout<T>(
+	promise: Promise<T>,
+	timeoutMs: number = 5000,
+	timeoutMessage?: string,
+	request?: string,
+): Promise<T> {
 	// Create a promise that rejects after the specified timeout
 	let id: ReturnType<typeof setTimeout> | undefined;
 	const timeoutPromise = new Promise<never>((_, reject) => {
@@ -35,7 +67,7 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number = 5000, ti
 				// console.log(`time out reached`);
 				clearTimeout(id);
 				id = undefined;
-				reject(new Error(timeoutMessage || `Promise timed out after ${timeoutMs}ms`));
+				reject(new WalletTimeoutError(timeoutMs, timeoutMessage, request));
 			}
 		}, timeoutMs);
 	});
