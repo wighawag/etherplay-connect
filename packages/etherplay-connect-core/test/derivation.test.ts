@@ -145,12 +145,23 @@ describe('deriveOriginAccount', () => {
 		]);
 	});
 
-	it('derives the key set from the origin signer and signs a publication of it that verifies', async () => {
+	it('derives the key set from the origin entropy and signs a publication of it that verifies', async () => {
 		const account = anAccount();
 		const originAccount = await deriveOriginAccount(ORIGIN, account, accountGenerator);
 
-		// Beside the signer, from its private key: the same derivation any device of the account runs.
-		expect(originAccount.keySet).toEqual(deriveKeySet(originAccount.signer.privateKey));
+		// Beside the signer, from the same origin entropy (the hash of the account's signature over
+		// `originKeyMessage`), the same derivation any device or wallet holding the account runs.
+		const accountObject = accountGenerator.fromMnemonicToAccount(
+			fromEntropyKeyToMnemonic(account.localAccount.key),
+			account.localAccount.index,
+		);
+		const originKey = fromSignatureToKey(
+			await accountGenerator.signTextMessage(originKeyMessage(ORIGIN), accountObject.privateKey),
+		);
+		expect(originAccount.keySet).toEqual(deriveKeySet(originKey));
+		// ...and NOT from the signer's private key, whose public key is public (it sends transactions
+		// and signs delegations): a key set derived from it would fall with it.
+		expect(originAccount.keySet).not.toEqual(deriveKeySet(originAccount.signer.privateKey));
 		expect(originAccount.keySet.signing.publicKey).toMatch(/^0x[0-9a-f]{64}$/);
 		expect(originAccount.keySet.encryption.publicKey).toMatch(/^0x[0-9a-f]{64}$/);
 

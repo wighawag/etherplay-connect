@@ -17,9 +17,9 @@
 // during it, tracked like a wallet restore so an `ensureConnected()` made meanwhile joins it.
 
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import {createConnection, ConnectionFailure, type Connection} from '../src/index.js';
+import {createConnection, ConnectionFailure, originPublicKeyPublicationMessage, type Connection} from '../src/index.js';
 import {installLockableWallet, type LockableWallet} from './fixtures/lockable-wallet.js';
-import {hostedAccount, keySetOf, signAsHostedAccount} from './fixtures/current-accounts.js';
+import {hostedAccount, keySetOf, oldKeySetOf, signAsHostedAccount} from './fixtures/current-accounts.js';
 
 const chainInfo = {
 	id: 1,
@@ -63,6 +63,22 @@ async function olderHostAccount() {
 /** A key set derived beside an old signature: the shape the presence check alone would accept. */
 async function keySetBesideOldSignature() {
 	return {...(await olderHostAccount()), keySet: (await hostedAccount(PAGE_ORIGIN)).keySet};
+}
+
+/**
+ * A hosted account as connect-core 0.8 derived it: the key set from the signer's private key, and a
+ * publication signature that VERIFIES for that key set. Only the derivation is outdated.
+ */
+async function signerDerivedKeySetAccount() {
+	const account = await hostedAccount(PAGE_ORIGIN);
+	const keySet = oldKeySetOf(account.signer.privateKey);
+	return {
+		...account,
+		keySet,
+		savedPublicKeyPublicationSignature: await signAsHostedAccount(
+			originPublicKeyPublicationMessage(PAGE_ORIGIN, keySet),
+		),
+	};
 }
 
 function seed(account: unknown) {
@@ -176,6 +192,28 @@ describe('a stored account from before the publication named the key set', () =>
 		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
 		// Not even waited for: the wallet was never asked for its accounts.
 		expect(wallet.getAccountsCalls()).toBe(0);
+	});
+
+	it('signs a hosted account out when its key set was derived from the signer key, even with a valid signature', async () => {
+		seed(await signerDerivedKeySetAccount());
+
+		const {seen, now} = load();
+		await vi.advanceTimersByTimeAsync(200);
+
+		expect(now().step).toBe('Idle');
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+		expect(localStorage.getItem('__origin_account')).toBeNull();
+	});
+
+	it('signs a wallet account out when its key set was derived from the signer key', async () => {
+		wallet = installLockableWallet({uuid: 'uuid-r', name: WALLET_NAME, rdns: 'com.example.r', accounts: [A]});
+		rememberWalletAccount({keySet: oldKeySetOf(STORED_SIGNER_PRIVATE_KEY)});
+
+		const {seen, now} = load();
+		await vi.advanceTimersByTimeAsync(500);
+
+		expect(now().step).toBe('Idle');
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
 	});
 
 	it('keeps a wallet account with a key set and no publication signature yet', async () => {
@@ -324,6 +362,15 @@ describe('an account from an out-of-date wallet host', () => {
 
 		expect(now().step).toBe('Idle');
 		expect(now().error.message).toMatch(/the wallet host is out of date/);
+	});
+
+	it('fails sign-in the same way when its key set was derived from the signer key', async () => {
+		const {now, settled} = await signInWith(await signerDerivedKeySetAccount());
+
+		expect(now().step).toBe('Idle');
+		expect(now().error.cause).toEqual({type: 'wallet-host-out-of-date'});
+		expect((settled.error as Error).message).toMatch(/the wallet host is out of date/);
+		expect(localStorage.getItem('__origin_account')).toBeNull();
 	});
 
 	it('signs in with a current account', async () => {

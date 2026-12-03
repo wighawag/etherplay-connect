@@ -131,10 +131,11 @@ export type OriginAccount = {
 		// it would put that seed at rest in the app's storage for nothing: nothing reads it.
 		privateKey: `0x${string}`;
 	};
-	// The account's keys in this app, derived from `signer.privateKey` (`deriveKeySet`): an Ed25519
-	// signing key and an X25519 encryption key. They are what `savedPublicKeyPublicationSignature`
-	// authorizes (`originPublicKeyPublicationMessage(signer.origin, keySet)`). Persisted like
-	// `signer.privateKey`, the same exposure, since they are derived from it.
+	// The account's keys in this app, derived beside the signer from the same origin entropy
+	// (`deriveOriginKeys`), NOT from `signer.privateKey`: an Ed25519 signing key and an X25519
+	// encryption key. They are what `savedPublicKeyPublicationSignature` authorizes
+	// (`originPublicKeyPublicationMessage(signer.origin, keySet)`). Persisted like `signer.privateKey`.
+	// Not re-derivable from a stored account, since the entropy is not stored.
 	keySet: KeySet;
 	metadata: {
 		email?: string;

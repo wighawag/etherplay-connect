@@ -18,8 +18,19 @@ import {EthereumAccountGenerator} from '@etherplay/wallet-connector-ethereum';
 const generator = new EthereumAccountGenerator();
 const ACCOUNT_ENTROPY = `0x${'11'.repeat(32)}` as const;
 
-/** A key set as `deriveKeySet` derives it from a stored signer's private key. */
+/**
+ * A well-formed key set for a stored account whose signer has this private key, as the current
+ * derivation would leave it: from a stand-in for the origin entropy, NOT from the signer's key. A key
+ * set derived from the signer's key is the connect 0.19/0.20 shape, which is refused as outdated
+ * (`oldKeySetOf`).
+ */
 export function keySetOf(signerPrivateKey: `0x${string}`): KeySet {
+	const last = (parseInt(signerPrivateKey.slice(-2), 16) ^ 1).toString(16).padStart(2, '0');
+	return deriveKeySet(`${signerPrivateKey.slice(0, -2)}${last}` as `0x${string}`);
+}
+
+/** The key set connect 0.19 and 0.20 derived for this signer: from its private key. Outdated now. */
+export function oldKeySetOf(signerPrivateKey: `0x${string}`): KeySet {
 	return deriveKeySet(signerPrivateKey);
 }
 
