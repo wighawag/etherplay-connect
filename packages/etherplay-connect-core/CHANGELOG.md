@@ -1,5 +1,11 @@
 # @etherplay/connect-core
 
+## 0.9.0
+
+### Minor Changes
+
+- 5b7c2b3: BREAKING: the key set is derived from the origin entropy, not from the origin signer's private key. `deriveOriginAccount` now feeds `delegated-identity`'s `deriveKeySet` the hash of the account's signature over `originKeyMessage(origin)`, the same input the signer itself comes from, instead of `signer.privateKey`. The signer is unchanged; every key set changes. Why: the signer sends transactions and signs delegations, so its public key is public, and a key set derived from its private key would fall with it to a quantum attacker even once the root is post-quantum. New `deriveOriginKeys(originKeySignature, accountGenerator)` returns `{originAccount, keySet}`: the one derivation the wallet host and `@etherplay/connect`'s wallet path both call, so a hosted account's mnemonic imported into a wallet still gets the same signer and key set. Redeploy the wallet host together with upgrading the apps that use it (see the `@etherplay/connect` changeset for why the order matters).
+
 ## 0.8.0
 
 ### Minor Changes
