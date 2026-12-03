@@ -76,13 +76,15 @@ Negative results are not cached beyond a few seconds, so a newly deployed or new
 
 missiv clients re-check a sender's stored ownership proof when reading old messages (`missiv/packages/client/src/lib/messages.ts`). For an EOA that is timeless. For a contract account, after the account changes owners or keys, old proofs stop verifying and old messages would show as unverified.
 
-Decision needed when this is built; the options:
+**Decided by the human (2026-12-03, via missiv's `h_uyqIXOKS`): "block-B proof, fallback shows content with weaker marker".** missiv records `verifiedAtBlock` (the latest block a contract proof verified at, at registration and at each re-check) and serves it with the key set. The reader re-runs the 1271 check AT block B (archive RPC): if it passes, the message shows as "authorized at block B, revoked since"; if it cannot be checked or fails, the content still shows, marked "sent by a key this account no longer authorizes". This needs `verifyAccount` to accept `atBlock` and to report the block a contract check ran at, and the `ChainReader` to take a block tag (asked of pq/delegated-identity). Specified in missiv's `work/specs/proposed/chain-aware-account-verification.md`.
+
+The options that were weighed:
 
 - **The reader checks against the account's state at the time of registration** (`eth_call` at a block). Correct, but needs an archive node for anything older than ~128 blocks on most providers.
 - **The server attests**: missiv records, at registration, that it verified the proof at block B, and readers of contract-account messages trust that record. Cheap; moves trust to the server for contract accounts only.
 - **Old messages from a rotated contract account show as "sent by a previous key of this account"**, which is true and possibly all a reader needs.
 
-Lean: the third, with the second as an optional enhancement. It also falls out naturally from rotation (below), which produces exactly this situation for EOAs too.
+The decision combines the first (checked at block B) with the third as the fallback. The third also falls out naturally from rotation (below), which produces exactly this situation for EOAs too.
 
 ### Frame transactions, kept in mind
 
