@@ -20,7 +20,8 @@ export function localKeyMessage(): string {
 // delegated-identity next to the verifier, as the one copy of it in the ecosystem: a second copy
 // could drift and silently invalidate every signature hosted accounts saved over it. Its bytes are
 // still pinned in this package's tests. Re-exported so existing imports keep working, with the key
-// set it names: an Ed25519 signing key and an X25519 encryption key derived from the origin signer.
+// set it names: an Ed25519 signing key and an X25519 encryption key derived from the origin entropy
+// (`deriveOriginKeys`).
 export {originPublicKeyPublicationMessage, deriveKeySet, type KeySet} from 'delegated-identity';
 // The delegation message is NOT defined here any more. It is consensus between three
 // implementations - the verifying contract, this one, and any third-party wallet - so it lives in
@@ -42,6 +43,35 @@ export function fromMnemonicToHDKey(mnemonic: string, index: number): HDKey {
 	const seed = mnemonicToSeedSync(mnemonic);
 	const hd = HDKey.fromMasterSeed(seed);
 	return hd.derive(`m/44'/60'/0'/0/${index}`);
+}
+
+/**
+ * What one account holds at one origin, from the account's signature over `originKeyMessage(origin)`:
+ * the origin signer (the on-chain delegate of `savedDelegations`) and, beside it, the key set
+ * (Ed25519 to sign, X25519 to be encrypted to) that missiv, the push notification server and the
+ * trigger service check.
+ *
+ * THE derivation, written once, and used by both paths that sign in: the wallet host's
+ * `deriveOriginAccount` and `@etherplay/connect`'s wallet path. That is what keeps a hosted account
+ * portable: its mnemonic imported into a wallet signs `originKeyMessage(origin)` with the same key
+ * into the same (deterministic, RFC 6979) signature, so it lands here with the same input and gets
+ * the same signer and the same key set.
+ *
+ * Both come from the origin ENTROPY (`originKey`), never one from the other. In particular the key
+ * set is NOT derived from the signer's private key: the signer sends transactions and signs
+ * delegations, so its public key is public, and once a quantum computer exists anything derived from
+ * its private key is derivable by whoever recovers that key from the public one. From the entropy,
+ * the key set falls only with the root itself, which is what a post-quantum root will fix (see
+ * `plans/post-quantum-readiness.md`). Today, with an ECDSA root, the two are equally exposed.
+ *
+ * `originKey` is not returned: it reconstructs every key this origin could ever derive, and what
+ * this returns gets persisted. See `OriginAccount['signer']`.
+ */
+export function deriveOriginKeys(originKeySignature: `0x${string}`, accountGenerator: AccountGenerator) {
+	const originKey = fromSignatureToKey(originKeySignature);
+	const originAccount = accountGenerator.fromMnemonicToAccount(fromEntropyKeyToMnemonic(originKey), 0);
+	const keySet = deriveKeySet(originKey);
+	return {originAccount, keySet};
 }
 
 export function deriveEtherplayAccount(
@@ -84,14 +114,7 @@ export async function deriveOriginAccount(
 
 	const originKeySignature = await accountGenerator.signTextMessage(originKeyMessage(origin), accountObject.privateKey);
 
-	const originKey = fromSignatureToKey(originKeySignature);
-	const originMnemonic = fromEntropyKeyToMnemonic(originKey);
-	const originAccount = accountGenerator.fromMnemonicToAccount(originMnemonic, 0);
-	// Beside the origin signer, not instead of it: the signer stays the on-chain delegate of
-	// `savedDelegations`, while services that check a delegated request (missiv, the push
-	// notification server, the trigger service) verify the Ed25519 key and encrypt to the X25519 one.
-	// Derived from the signer's private key, so every device of the account derives the same set.
-	const keySet = deriveKeySet(originAccount.privateKey);
+	const {originAccount, keySet} = deriveOriginKeys(originKeySignature, accountGenerator);
 
 	// The publication names the key set, not the signer's secp256k1 key.
 	const savedPublicKeyPublicationSignature = await accountGenerator.signTextMessage(

@@ -31,7 +31,7 @@ import {
 	type PermissionRequest,
 	type PermissionOutcome,
 	type SavedDelegation,
-	fromSignatureToKey,
+	deriveOriginKeys,
 	AuthMechanism,
 	generateEcdhKeyPair,
 	exportPublicKeyB64,
@@ -43,7 +43,9 @@ export {WalletTimeoutError};
 export {
 	fromEntropyKeyToMnemonic,
 	originPublicKeyPublicationMessage,
-	// How `account.keySet` is derived from `account.signer.privateKey`, for an app that checks it.
+	// The key-set derivation itself (`delegated-identity`'s), for an app that builds or checks key sets.
+	// An account's key set comes from its origin entropy, which is never stored, so it cannot be
+	// re-derived from a stored account: `account.keySet` is the value to use.
 	deriveKeySet,
 	originKeyMessage,
 	// The delegation feature, re-exported so an app has one import: the message an owner signs, its
@@ -834,8 +836,30 @@ function reasonForError(err: unknown): ConnectionFailureReason {
  * cancellation branch. A `undefined` refusal likewise cannot arrive, for the same reason.
  */
 /**
+ * Whether an account's key set is the one connect 0.19 and 0.20 derived, from the signer's private key, rather
+ * than from the origin entropy as now. Such an account is outdated: see `isCurrentOriginAccount`.
+ */
+function keySetFromSignerKey(account: OriginAccount): boolean {
+	const privateKey = account.signer?.privateKey;
+	if (!privateKey) {
+		return false;
+	}
+	let fromSigner: KeySet;
+	try {
+		fromSigner = deriveKeySet(privateKey);
+	} catch {
+		return false;
+	}
+	return (
+		fromSigner.signing.publicKey === account.keySet.signing.publicKey &&
+		fromSigner.encryption.publicKey === account.keySet.encryption.publicKey
+	);
+}
+
+/**
  * The error a hosted sign-in rests on when the wallet host returned an account in an older format
- * (no key set, or a publication signature over the old message): the host must be updated.
+ * (no key set, a publication signature over the old message, or a key set derived from the signer's
+ * private key as connect-core 0.8 did): the host must be updated.
  */
 const WALLET_HOST_OUT_OF_DATE_MESSAGE =
 	'the wallet host is out of date: it returned an account without a publication of its key set, sign-in refused';
@@ -2292,9 +2316,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if (flowTransitions !== askedAt) {
 			return;
 		}
-		const originKey = fromSignatureToKey(signature);
-		const originMnemonic = fromEntropyKeyToMnemonic(originKey);
-		const originAccount = walletConnector.accountGenerator.fromMnemonicToAccount(originMnemonic, 0);
+		// The same derivation as the hosted path (`deriveOriginAccount`), by construction: one function.
+		// That is what lets a hosted account's mnemonic, imported into a wallet, sign in here to the same
+		// signer and key set.
+		const {originAccount, keySet} = deriveOriginKeys(signature, walletConnector.accountGenerator);
 
 		const account = {
 			address: $connection.mechanism.address as `0x${string}`,
@@ -2302,12 +2327,11 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				origin: originToSignWith(),
 				address: originAccount.address,
 				publicKey: originAccount.publicKey,
-				// `originKey` stays local to this function: it is the entropy the whole origin account is
+				// The origin entropy never leaves `deriveOriginKeys`: it is what the whole origin account is
 				// derived from, and this object gets persisted. See `OriginAccount['signer']`.
 				privateKey: originAccount.privateKey,
 			},
-			// The same derivation as the hosted path (`deriveOriginAccount`), from the same key.
-			keySet: deriveKeySet(originAccount.privateKey),
+			keySet,
 			metadata: {},
 			mechanismUsed: $connection.mechanism,
 			// Empty until `getSignatureForPublicKeyPublication` is first called, which asks the wallet and
@@ -4360,6 +4384,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	 * `delegated-identity`'s `recoverAccount`, which the services verify with. The presence of a key
 	 * set is not enough: one can sit beside a signature over the old message, which no service accepts.
 	 *
+	 * A key set derived the way connect 0.19 and 0.20 did, from the signer's private key (`deriveKeySet(signer.privateKey)`),
+	 * is not current either, signature or not: it is now derived from the origin entropy
+	 * (`deriveOriginKeys`), so keeping it would leave this device publishing a different key set from
+	 * every device that signs in afresh, and services hold one key set per account. Detectable because
+	 * the signer's private key is stored beside it.
+	 *
 	 * A stored wallet account with no saved signature yet is current too: the wallet path asks for the
 	 * publication lazily (`getSignatureForPublicKeyPublication`), so it signs the current message the
 	 * first time it is asked. A hosted account cannot sign after the fact, so it must carry one, and
@@ -4370,6 +4400,9 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		options?: {publicationRequired?: boolean},
 	): Promise<boolean> {
 		if (!account?.address || !account.keySet?.signing?.publicKey || !account.keySet.encryption?.publicKey) {
+			return false;
+		}
+		if (keySetFromSignerKey(account)) {
 			return false;
 		}
 		const kept = account.savedPublicKeyPublicationSignature;

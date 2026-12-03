@@ -788,9 +788,9 @@ It throws `Not signed in` unless `step === 'SignedIn'`, so it is unavailable in 
 
 The publication message used to name the session signer's secp256k1 public key (`signer.publicKey`); it now names the key set. No service accepts a signature over the old message, so every account connected before this version signs in once more:
 
-- **On load**, a stored account is kept only if it has a `keySet` and its `savedPublicKeyPublicationSignature` verifies for it (`recoverAccount({appOrigin, keySet, ownershipSignature})` equals `account.address`). A key set beside an old signature is not enough. A **wallet** account with a `keySet` and no signature yet is kept too, since the wallet path asks for the publication lazily: its first `getSignatureForPublicKeyPublication()` signs the new message. Any other stored account is removed from both storages and the connection rests on `Idle` (signed out); the next connect goes through sign-in again and produces the key set and the new signature.
+- **On load**, a stored account is kept only if it has a `keySet` and its `savedPublicKeyPublicationSignature` verifies for it (`recoverAccount({appOrigin, keySet, ownershipSignature})` equals `account.address`). A key set beside an old signature is not enough. A **wallet** account with a `keySet` and no signature yet is kept too, since the wallet path asks for the publication lazily: its first `getSignatureForPublicKeyPublication()` signs the new message. Any other stored account is removed from both storages and the connection rests on `Idle` (signed out); the next connect goes through sign-in again and produces the key set and the new signature. So is an account whose key set is the one connect 0.19 and 0.20 derived, from the signer's private key (equal to `deriveKeySet(signer.privateKey)`), signature or not: the key set now comes from the origin entropy, and keeping the old one would leave that device publishing a different key set from every device that signs in afresh.
 - **The check is asynchronous**, so a stored hosted session now lands on `SignedIn` a moment after `createConnection` returns rather than during it (`loading` stays `true` until then). An `ensureConnected()` or `connect()` naming no mechanism, made before it lands, waits for it rather than starting a sign-in, as it does for a wallet restore.
-- **The wallet host is deployed separately**, so an app can talk to an older one. An account it returns without a key set, or whose signature does not verify for its key set, is not signed in: the connection rests on `Idle` with `error.message` starting `the wallet host is out of date`, `error.cause` `{type: 'wallet-host-out-of-date'}` and `error.reason` `'failed'`, and `ensureConnected` rejects with the same. Deploy the wallet host before shipping this version.
+- **The wallet host is deployed separately**, so an app can talk to an older one. An account it returns without a key set, whose signature does not verify for its key set, or whose key set was derived from the signer's private key (a host built with connect-core 0.8), is not signed in: the connection rests on `Idle` with `error.message` starting `the wallet host is out of date`, `error.cause` `{type: 'wallet-host-out-of-date'}` and `error.reason` `'failed'`, and `ensureConnected` rejects with the same. Deploy the wallet host before shipping this version.
 
 ### `account.savedDelegations`
 
@@ -890,7 +890,7 @@ interface OriginAccount {
 		publicKey: `0x${string}`; // Session public key
 		privateKey: `0x${string}`; // Session private key
 	};
-	keySet: KeySet; // derived from signer.privateKey, what the publication signature authorizes
+	keySet: KeySet; // derived beside the signer from the origin entropy, what the publication signature authorizes
 	metadata: {
 		email?: string;
 	};
@@ -902,7 +902,7 @@ interface OriginAccount {
 }
 ```
 
-`keySet` is `delegated-identity`'s `KeySet`, `{signing: {publicKey, privateKey}, encryption: {publicKey, privateKey}}`: an Ed25519 signing key and an X25519 encryption key, each 32 bytes as `0x`-prefixed hex, derived with `deriveKeySet(signer.privateKey)` (re-exported here), so every device of the account derives the same set. Pass it as is to the `delegated-identity` request signer and to the services that take a key set (`{address, keySet, ownershipSignature}`, with `ownershipSignature` being `savedPublicKeyPublicationSignature`). It is persisted with the account, the same exposure as `signer.privateKey` it is derived from.
+`keySet` is `delegated-identity`'s `KeySet`, `{signing: {publicKey, privateKey}, encryption: {publicKey, privateKey}}`: an Ed25519 signing key and an X25519 encryption key, each 32 bytes as `0x`-prefixed hex, derived beside the signer from the same origin entropy (`deriveOriginKeys` in `@etherplay/connect-core`, which calls `deriveKeySet`, re-exported here), never from `signer.privateKey`, so every device of the account, and a wallet the account's mnemonic is imported into, derives the same set. The entropy is not stored, so the key set cannot be re-derived from a stored account: use `account.keySet`. Pass it as is to the `delegated-identity` request signer and to the services that take a key set (`{address, keySet, ownershipSignature}`, with `ownershipSignature` being `savedPublicKeyPublicationSignature`). It is persisted with the account, like `signer.privateKey`.
 
 ## Type Helpers
 
