@@ -22,8 +22,6 @@
 	let otp: OTP | undefined = $state(undefined);
 
 	async function _submitOTP(text: string) {
-		console.log({otpCode: text});
-
 		// TODO test
 		try {
 			await authProvider.provideOTP(text);

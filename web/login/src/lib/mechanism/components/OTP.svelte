@@ -22,11 +22,9 @@
 	let allFilled: boolean = false; // used to retain the class (svelte)
 
 	function onPaste(event: Event) {
-		console.log(event);
 		event.preventDefault();
 		const text = (event as any).clipboardData?.getData('text');
 		const numerals = text.replace(/\D/g, '');
-		console.log({numerals});
 
 		const currentIndex = Number((event.target as any).dataset.index);
 
@@ -103,7 +101,6 @@
 
 	function onChange(event: Event) {
 		const val = (event.target as any).value;
-		console.log({val});
 
 		if (!val) {
 			event.preventDefault();
@@ -128,7 +125,6 @@
 		if (value) {
 			onAcknowledge();
 		}
-		console.log({target, value});
 		toggleFilledClass(target);
 		if (target.nextElementSibling) {
 			if ('focus' in target.nextElementSibling && target.nextElementSibling.focus) {

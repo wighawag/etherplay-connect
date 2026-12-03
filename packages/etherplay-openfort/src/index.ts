@@ -254,9 +254,8 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 		store.set({step: 'VerifyingOTP', mechanism: currentMechanism});
 
 		try {
-			const resultFromLoginWithOTP = await openfortInstance.auth.logInWithEmailOtp({email, otp});
-
-			console.log({resultFromLoginWithOTP});
+			// Not logged: the response carries the session token and the user's profile.
+			await openfortInstance.auth.logInWithEmailOtp({email, otp});
 
 			await completeLogin(currentMechanism);
 		} catch (err) {
@@ -362,13 +361,10 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 		if (!openfortInstance) {
 			throw new Error('Openfort not initialized');
 		}
+		// The signature IS the account's root secret (every key of the account is derived from it), so
+		// it must never be logged, stored or sent anywhere. Never call `exportPrivateKey()` here either:
+		// it rebuilds the embedded key outside Openfort's iframe, which their design exists to prevent.
 		const signature = await openfortInstance.embeddedWallet.signMessage(message);
-		const signatureUsingMessageHash = await openfortInstance.embeddedWallet.signMessage(message, {hashMessage: true});
-		console.log({
-			signature,
-			signatureUsingMessageHash,
-			privateKey: await openfortInstance.embeddedWallet.exportPrivateKey(),
-		});
 		return fromSignatureToKey(signature as `0x${string}`);
 	}
 
