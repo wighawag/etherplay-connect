@@ -173,6 +173,11 @@ class EthereumWalletProvider implements WalletProvider<UnderlyingEthereumProvide
 	stopListenForChainChanged(handler: (chainId: `0x${string}`) => void): void;
 	switchChain(chainId: string): Promise<null | any>;
 	addChain(chainInfo: ChainInfo): Promise<null | any>;
+	// MetaMask #47773 workaround (https://github.com/MetaMask/metamask-extension/issues/47773), used by
+	// @etherplay/connect's switchWalletChain on MetaMask only. The first never prompts; the second is
+	// wallet_requestPermissions for eth_accounts (the wallet's connect screen).
+	accountRefusedOnCurrentChain(account: `0x${string}`): Promise<boolean>;
+	requestAccountsPermission(): Promise<`0x${string}`[]>;
 }
 ```
 

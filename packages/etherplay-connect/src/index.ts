@@ -319,7 +319,14 @@ type WalletStateCommon<WalletProviderType> = {
 	accountChanged?: `0x${string}`;
 	chainId: string;
 	invalidChainId: boolean;
-	switchingChain: 'addingChain' | 'switchingChain' | false;
+	/**
+	 * Which wallet prompt `switchWalletChain` has up, or `false`. `'grantingAccounts'` is the wallet's
+	 * CONNECT screen, asked for after a chain was added when the wallet came back without the
+	 * account on it (MetaMask #47773, https://github.com/MetaMask/metamask-extension/issues/47773):
+	 * word it as "allow this site to use your account on this network", not as adding or switching.
+	 * It goes away with that workaround.
+	 */
+	switchingChain: 'addingChain' | 'switchingChain' | 'grantingAccounts' | false;
 	/**
 	 * @deprecated read `connection.pendingRequests` instead. This mirror is kept in step with it
 	 * (both are stamped from the wrapper at the same moment, so they cannot disagree) and it will be
@@ -709,6 +716,23 @@ function viemChainInfoToSwitchChainInfo(chainInfo: BasicChainInfo): {
 // With no prefix the effective keys are byte-identical to what single-connection apps already have.
 const baseStorageKeyAccount = '__origin_account';
 const baseStorageKeyLastWallet = '__last_wallet';
+
+/**
+ * The EIP-6963 rdns of the MetaMask builds the #47773 workaround in `switchWalletChain` applies to:
+ * the extension (where the regression and the probe's no-prompt answers were measured) and its
+ * Flask build. Exact names, not an `io.metamask.*` prefix, so a build nobody measured is not probed.
+ *
+ * A bare `window.ethereum` is deliberately NOT recognised, even one detected as MetaMask:
+ * `isMetaMask` is set by many wallets (mostly mobile in-app browsers, the only place that path is
+ * taken), and for a wallet that does not refuse the probe's invalid `to` first, the probe would be a
+ * transaction screen nobody announced. The MetaMask extension announces itself over EIP-6963.
+ */
+const METAMASK_RDNS: readonly string[] = ['io.metamask', 'io.metamask.flask'];
+
+/** Is this MetaMask, as announced over EIP-6963? Used ONLY by the MetaMask #47773 workaround. */
+function isMetaMask(info: WalletInfo | undefined): boolean {
+	return !!info && METAMASK_RDNS.includes(info.rdns);
+}
 
 // `signer.mnemonicKey` used to hold `originKey`, which is not one derived key but the ENTROPY the
 // whole origin account derives from: the session signer is index 0 of the mnemonic built from it,
@@ -4508,6 +4532,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	 * network" is a different question from "switch network", and a consumer wording them the same
 	 * way asks the user to approve something other than what the wallet is showing.
 	 *
+	 * Sometimes a THIRD, `'grantingAccounts'`: MetaMask since 13.55.0 adds a network for a connected
+	 * site without the site's account on it (MetaMask #47773), and then refuses every transaction and
+	 * signature there with 4100 and no prompt. See `regrantAccountsIfTheAddLostThem` below.
+	 *
 	 * That state is also the whole justification for these two calls bypassing the always-on
 	 * wrapper, which is where every other request the user answers is announced. See
 	 * `docs/adr/0001-wallet-requests-are-announced-through-the-wrapper.md`: "each already publishes
@@ -4530,7 +4558,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 
 		// A wallet prompt is up, and WHICH one. Guarded because the user is free to disconnect while
 		// they look at it, and a state with no wallet has nothing to say about a switch.
-		const nowAsking = (prompt: 'switchingChain' | 'addingChain') => {
+		const nowAsking = (prompt: 'switchingChain' | 'addingChain' | 'grantingAccounts') => {
 			if ($connection.wallet) {
 				set({...$connection, wallet: {...$connection.wallet, switchingChain: prompt}});
 			}
@@ -4601,7 +4629,6 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			if (result) {
 				throw result;
 			}
-			doneAsking();
 		} catch (err) {
 			if (isRefusal(err)) {
 				doneAsking();
@@ -4611,6 +4638,77 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			doneAsking({message, cause: err, reason: reasonForError(err)});
 			throw err;
 		}
+
+		// The chain is added, and the wallet is on it. Whether the site can ACT there is another
+		// question, for one wallet.
+		try {
+			await regrantAccountsIfTheAddLostThem(wallet.provider, () => nowAsking('grantingAccounts'));
+		} catch (err) {
+			if (isRefusal(err)) {
+				doneAsking();
+				return;
+			}
+			const message = `Could not get your account on chain "${named}" after adding it`;
+			doneAsking({message, cause: err, reason: reasonForError(err)});
+			throw err;
+		}
+		doneAsking();
+	}
+
+	/**
+	 * WORKAROUND for MetaMask #47773: https://github.com/MetaMask/metamask-extension/issues/47773
+	 * (open, a regression since MetaMask 13.55.0). REMOVE IT, with `'grantingAccounts'` and the two
+	 * optional `WalletProvider` methods it uses, once MetaMask ships a fix and the affected releases
+	 * are gone; `tests/metamask-e2e` says when the add-chain tests pass without it.
+	 *
+	 * A network a CONNECTED site adds with `wallet_addEthereumChain` gets no accounts in the site's
+	 * permission for it, so every `eth_sendTransaction`, `personal_sign` and `eth_signTypedData_v4` on
+	 * it is refused at once with 4100, without a prompt. A reload, another switch and
+	 * `eth_requestAccounts` do not repair it, and `eth_accounts` and `wallet_getPermissions` still
+	 * list the account, so nothing the app can read shows it. A dev chain with a fresh id is exactly
+	 * such a network on every fresh start. What does repair it is a new connect
+	 * (`wallet_requestPermissions` for `eth_accounts`): one prompt, the wallet's connect screen.
+	 *
+	 * So, only for a wallet that announced itself as MetaMask (`isMetaMask`), and only when there is
+	 * an account to lose: ask the wallet, without a prompt, whether that account is refused on the
+	 * chain it just added (`accountRefusedOnCurrentChain`), and only then ask the user to connect
+	 * again. When MetaMask is fixed, the check answers "no" and the workaround does nothing at all.
+	 * Every other wallet is never asked anything.
+	 *
+	 * A refusal of that connect prompt is a refusal like the others in this method: no error. The
+	 * chain stays added and the wallet stays on it, and sends there keep failing with 4100. Nothing in
+	 * this library repairs that later (`connect()` asks `eth_requestAccounts`, which does not repair
+	 * it, and a later `switchWalletChain` to that chain is a switch, which is not probed): the user
+	 * has to disconnect the site in MetaMask and connect again. The same holds for a chain a site added
+	 * with an earlier version of this library. MetaMask's connect screen also lets the user untick the
+	 * network or the account; that ends the same way, and is not checked again.
+	 */
+	async function regrantAccountsIfTheAddLostThem(
+		provider: WalletProvider<WalletProviderType>,
+		askingForAccounts: () => void,
+	): Promise<void> {
+		const current = $connection;
+		if (!current.wallet || current.wallet.provider !== provider) {
+			return;
+		}
+		if (!isMetaMask(current.wallet.info)) {
+			return;
+		}
+		const account =
+			(current.mechanism?.type === 'wallet' ? current.mechanism.address : undefined) || current.wallet.accounts[0];
+		if (!account || !provider.accountRefusedOnCurrentChain || !provider.requestAccountsPermission) {
+			return;
+		}
+		if (!(await provider.accountRefusedOnCurrentChain(account))) {
+			return;
+		}
+		// The probe can take seconds. If the user disconnected or moved to another wallet meanwhile,
+		// this site is no longer theirs to ask about.
+		if ($connection.wallet?.provider !== provider) {
+			return;
+		}
+		askingForAccounts();
+		await provider.requestAccountsPermission();
 	}
 
 	// Method on the store to check if target step is reached

@@ -253,20 +253,21 @@ Two consequences for your UI:
 
 That path is fully automatic on the library side: every wallet emits `accountsChanged` when the user switches, so the pending `ensureConnected` picks it up and proceeds to satisfy the original request. There is no "retry" button to wire, and pressing one would be redundant — at most one attempt is made per announcement the wallet makes, and an attempt never starts another off its own result.
 
-There is deliberately no call that asks the wallet to open its own account picker (EIP-2255 `wallet_requestPermissions`). It would be a better remedy where it works, and it is a candidate for a later release, but it needs a new optional capability on the wallet-provider interface and support that varies per wallet; a button that silently does nothing on the wallets that lack it is worse than the sentence that works everywhere.
+There is deliberately no call that asks the wallet to open its own account picker (EIP-2255 `wallet_requestPermissions`). It would be a better remedy where it works, and it is a candidate for a later release, but support varies per wallet, and a button that silently does nothing on the wallets that lack it is worse than the sentence that works everywhere. (The wallet-provider interface does have an optional `requestAccountsPermission` now, but only for `switchWalletChain`'s MetaMask #47773 workaround, which uses it on MetaMask alone; it is not a remedy offered here.)
 
 ### What your UI has to render
 
 `ensureConnected` has no timeout, on purpose, so a state where it waits is a state your app must **show**. These are cross-cutting: they are about the wallet, not about the step, so render them above your step switch rather than inside one branch. The demo does this in one component (`demoes/sveltekit/src/lib/NeedsTheUser.svelte`), which is the shortest description of the whole list:
 
-| Read                                                 | Show                              | Remedy to offer                                        |
-| ---------------------------------------------------- | --------------------------------- | ------------------------------------------------------ |
-| `wallet.status === 'locked'`                         | "your wallet is locked"           | `unlock()` (not `connect()`, which drops the wallet)   |
-| `wallet.status === 'disconnected'`, `accountChanged` | "your wallet moved to 0x…"        | `connectToAddress(wallet.accountChanged)`              |
-| `wallet.invalidChainId`                              | "your wallet is on another chain" | `switchWalletChain()`, showing `wallet.switchingChain` |
-| `connection.addressUnavailable`                      | its `message`, as an instruction  | the user switches in the wallet, or acknowledge it     |
-| `connection.pendingRequests`                         | what the wallet is asking for     | the user answers it in the wallet                      |
-| `connection.error`                                   | its `message`, per `error.reason` | `clearError()` and retry                               |
+| Read                                                 | Show                                | Remedy to offer                                        |
+| ---------------------------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| `wallet.status === 'locked'`                         | "your wallet is locked"             | `unlock()` (not `connect()`, which drops the wallet)   |
+| `wallet.status === 'disconnected'`, `accountChanged` | "your wallet moved to 0x…"          | `connectToAddress(wallet.accountChanged)`              |
+| `wallet.invalidChainId`                              | "your wallet is on another chain"   | `switchWalletChain()`, showing `wallet.switchingChain` |
+| `wallet.switchingChain === 'grantingAccounts'`       | "allow this site your account here" | the user answers MetaMask's connect screen             |
+| `connection.addressUnavailable`                      | its `message`, as an instruction    | the user switches in the wallet, or acknowledge it     |
+| `connection.pendingRequests`                         | what the wallet is asking for       | the user answers it in the wallet                      |
+| `connection.error`                                   | its `message`, per `error.reason`   | `clearError()` and retry                               |
 
 `connection.error` carries the same `reason` as the `ConnectionFailure` a pending `ensureConnected` rejects with, and for the same event it is the same value, so the two cannot tell the user different stories: see [Why it failed: `reason`](#why-it-failed-reason) for the table. It is the field to branch on before you decide to render a red banner at all, since some of what lands there is a decision the user made rather than a failure.
 
@@ -631,12 +632,21 @@ interface WalletState {
 	accountChanged?: `0x${string}`; // Set if user switched accounts
 	chainId: string;
 	invalidChainId: boolean; // True if on wrong chain
-	switchingChain: 'addingChain' | 'switchingChain' | false;
+	// 'grantingAccounts': MetaMask's connect screen after an add, see "MetaMask #47773" below
+	switchingChain: 'addingChain' | 'switchingChain' | 'grantingAccounts' | false;
 	status: 'connected' | 'locked' | 'disconnected';
 	/** @deprecated read `connection.pendingRequests` instead; see below */
 	pendingRequests: PendingRequest[];
 }
 ```
+
+### MetaMask #47773: a third prompt after adding a chain
+
+Since MetaMask 13.55.0 ([MetaMask #47773](https://github.com/MetaMask/metamask-extension/issues/47773), open at the time of writing), a network a connected site adds with `wallet_addEthereumChain` gets no accounts in the site's permission for it: every transaction and signature on it is refused at once with 4100 and no prompt, while `eth_accounts` and `wallet_getPermissions` still list the account. A dev chain with a fresh id is such a network on every fresh start.
+
+`switchWalletChain` works around it. After a successful add, and only for a wallet that announced itself as MetaMask over EIP-6963 (rdns `io.metamask` or `io.metamask.flask`), it asks MetaMask without a prompt whether the account is refused on the new chain, and only then asks for MetaMask's connect screen once more (`wallet_requestPermissions` for `eth_accounts`), published as `wallet.switchingChain === 'grantingAccounts'`. By then the wallet is already on the chain (`invalidChainId` is `false`), so render that value on its own, not only inside your wrong-chain banner. Word it as "allow this site to use your account on this network": MetaMask's screen says "connect", not "add" or "switch".
+
+A refusal is not an error, like refusing the add or the switch. Sends on that chain then keep failing with 4100, and nothing in the library repairs it later: the user has to disconnect the site in MetaMask and connect again. Once MetaMask ships a fix, the check finds the account and nothing is asked; the workaround is then to be removed. `tests/metamask-e2e` drives all of this against the real extension.
 
 ### What the user's wallet is holding: `connection.pendingRequests`
 
