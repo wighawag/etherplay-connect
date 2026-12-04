@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<title>@etherplay/connect with MetaMask</title>
+		<style>
+			body {
+				font-family: system-ui, sans-serif;
+				max-width: 60rem;
+				margin: 2rem auto;
+			}
+			button {
+				margin: 0.2rem;
+				padding: 0.4rem 0.8rem;
+			}
+			pre {
+				background: #f4f4f4;
+				padding: 0.8rem;
+				white-space: pre-wrap;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>@etherplay/connect with MetaMask</h1>
+		<p id="out">booting</p>
+		<p>
+			<button data-action="connect">Connect</button>
+			<button data-action="switchWalletChain">Switch to the dev chain (adds it if needed)</button>
+			<button data-action="send">Send 1 wei to yourself</button>
+			<button data-action="requestSignature">Sign in (target=SignedIn only)</button>
+			<button data-action="disconnect">Disconnect</button>
+		</p>
+		<h2>State</h2>
+		<pre id="state"></pre>
+		<h2>Last result</h2>
+		<pre id="result"></pre>
+		<script type="module" src="/src/entry.ts"></script>
+	</body>
+</html>
