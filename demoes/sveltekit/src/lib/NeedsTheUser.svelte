@@ -129,6 +129,13 @@
 	</aside>
 {/if}
 
+{#if wallet?.switchingChain === 'grantingAccounts'}
+	<!-- After an add, on a chain the wallet is already on: MetaMask #47773's connect screen. -->
+	<aside class="attention">
+		<p>Your wallet asks you to let this site use your account on this network.</p>
+	</aside>
+{/if}
+
 {#if state.error}
 	<!--
 		The last row of the README's "what your UI has to render" table. An error is DISMISSABLE, which

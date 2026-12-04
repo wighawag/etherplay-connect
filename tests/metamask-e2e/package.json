@@ -1,0 +1,28 @@
+{
+	"name": "@etherplay/metamask-e2e",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"description": "@etherplay/connect's wallet flows against a REAL MetaMask extension (driven by dappwright, headless) and a local anvil node: connect, switch, add a chain, send, sign, refusals, reload.",
+	"scripts": {
+		"test": "vitest run",
+		"test:headed": "E2E_HEADED=1 vitest run",
+		"test:watch": "vitest",
+		"manual": "tsx src/manual.ts",
+		"install:browsers": "playwright install chromium",
+		"format:check": "prettier --check .",
+		"format": "prettier --write ."
+	},
+	"dependencies": {
+		"@etherplay/connect": "workspace:*"
+	},
+	"devDependencies": {
+		"@tenkeylabs/dappwright": "2.13.20",
+		"playwright": "1.62.1",
+		"playwright-core": "1.62.1",
+		"prettier": "^3.5.3",
+		"tsx": "^4.23.12",
+		"vite": "^6.2.6",
+		"vitest": "^4.0.18"
+	}
+}

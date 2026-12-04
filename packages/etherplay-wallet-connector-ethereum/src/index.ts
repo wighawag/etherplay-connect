@@ -429,4 +429,50 @@ export class EthereumWalletProvider implements WalletProvider<UnderlyingEthereum
 		});
 		return result;
 	}
+
+	/**
+	 * See `WalletProvider.accountRefusedOnCurrentChain` (MetaMask #47773,
+	 * https://github.com/MetaMask/metamask-extension/issues/47773).
+	 *
+	 * The probe is a transaction that CANNOT be sent: its `to` is not an address. MetaMask checks that
+	 * the site may act as `from` on the current chain before it looks at anything else, so it answers
+	 * 4100 when the account is missing from that chain's scope and -32602 ("Invalid to address") when
+	 * it is not, both at once and without opening a popup (measured on 13.56.0, see
+	 * `tests/metamask-e2e`). Nothing else is read as "refused": any other answer, and no answer within
+	 * the timeout, means there is nothing to repair, so an unexpected wallet costs nothing.
+	 *
+	 * `eth_accounts` and `wallet_getPermissions` cannot be used instead: both still list the account
+	 * and the chain while the wallet refuses everything on it.
+	 */
+	async accountRefusedOnCurrentChain(account: `0x${string}`): Promise<boolean> {
+		const refused = Promise.resolve()
+			.then(() =>
+				this.windowProvider.request({
+					method: 'eth_sendTransaction',
+					params: [{from: account, to: '0x1234'}],
+				} as any),
+			)
+			.then(
+				() => false,
+				(err) => (err as {code?: unknown} | undefined)?.code === 4100,
+			);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<false>((resolve) => {
+			timer = setTimeout(() => resolve(false), 5_000);
+		});
+		try {
+			return await Promise.race([refused, timedOut]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	/** See `WalletProvider.requestAccountsPermission`. */
+	async requestAccountsPermission(): Promise<`0x${string}`[]> {
+		await this.underlyingProvider.request({
+			method: 'wallet_requestPermissions',
+			params: [{eth_accounts: {}}],
+		} as any);
+		return this.getAccounts();
+	}
 }

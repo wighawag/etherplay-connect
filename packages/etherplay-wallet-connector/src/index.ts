@@ -93,6 +93,27 @@ export interface WalletProvider<UnderlyingProvider> extends BasicWalletProvider<
 	stopListenForChainChanged: (handler: (chainId: `0x${string}`) => void) => void;
 	switchChain: (chainId: `0x${string}`) => Promise<null | any>;
 	addChain(chainInfo: ChainInfo): Promise<null | any>;
+	/**
+	 * WORKAROUND for MetaMask #47773 (https://github.com/MetaMask/metamask-extension/issues/47773),
+	 * to be removed once MetaMask ships a fix and the releases with the regression are gone.
+	 *
+	 * Since MetaMask 13.55.0, a network a CONNECTED site adds with `wallet_addEthereumChain` gets no
+	 * accounts in the site's permission for that network, so every transaction and signature on it
+	 * is refused at once with 4100 and no prompt, while `eth_accounts` and `wallet_getPermissions`
+	 * still list the account. This answers whether `account` is in that state on the wallet's
+	 * CURRENT chain, WITHOUT prompting: `true` only when the wallet says 4100.
+	 *
+	 * Optional, and only ever asked of a wallet the connection identified as MetaMask, right after a
+	 * successful `addChain`. A provider without it is simply never asked.
+	 */
+	accountRefusedOnCurrentChain?: (account: `0x${string}`) => Promise<boolean>;
+	/**
+	 * Ask the wallet to grant this site its accounts again (`wallet_requestPermissions` for
+	 * `eth_accounts`): ONE prompt, the wallet's connect screen. The remedy for
+	 * `accountRefusedOnCurrentChain`, and it exists for that alone. Resolves with the accounts the
+	 * site may now use; rejects with the wallet's error (4001 when the user says no).
+	 */
+	requestAccountsPermission?: () => Promise<`0x${string}`[]>;
 }
 
 // Transaction methods (require sending or signing a transaction)
