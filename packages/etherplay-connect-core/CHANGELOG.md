@@ -1,5 +1,12 @@
 # @etherplay/connect-core
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [52ef6df]
+  - @etherplay/wallet-connector@0.3.0
+
 ## 0.9.0
 
 ### Minor Changes

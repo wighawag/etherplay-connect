@@ -1,5 +1,13 @@
 # @etherplay/openfort
 
+## 0.5.9
+
+### Patch Changes
+
+- Updated dependencies [52ef6df]
+  - @etherplay/wallet-connector@0.3.0
+  - @etherplay/connect-core@0.9.1
+
 ## 0.5.8
 
 ### Patch Changes
