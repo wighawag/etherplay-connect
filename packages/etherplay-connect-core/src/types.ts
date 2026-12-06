@@ -137,6 +137,13 @@ export type OriginAccount = {
 	// (`originPublicKeyPublicationMessage(signer.origin, keySet)`). Persisted like `signer.privateKey`.
 	// Not re-derivable from a stored account, since the entropy is not stored.
 	keySet: KeySet;
+	// The root an app derives the keys of this account's DATA from (a synced store, an encrypted
+	// backup): 32 bytes as `0x`-prefixed hex, derived beside the signer and the key set from the same
+	// origin entropy (`deriveDataSecret`), NOT from `signer.privateKey` nor from a key-set key. Not a
+	// key itself: an app derives one key per purpose from it under labels of its own, and never signs
+	// or encrypts with it directly. Persisted like `signer.privateKey`, and not re-derivable from a
+	// stored account, since the entropy is not stored: an account without it signs in again.
+	dataSecret: `0x${string}`;
 	metadata: {
 		email?: string;
 	};

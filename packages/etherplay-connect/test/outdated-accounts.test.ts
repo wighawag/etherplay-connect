@@ -15,11 +15,16 @@
 //
 // The check is asynchronous, so a hosted session lands a moment after construction rather than
 // during it, tracked like a wallet restore so an `ensureConnected()` made meanwhile joins it.
+//
+// The same goes for the data secret (`account.dataSecret`, the root an app derives the keys of the
+// account's data from): it comes from the origin entropy, which is not stored, so an account from
+// before it existed cannot have it added and signs in again, and a wallet host that does not return
+// one is out of date. Unlike the key set it cannot be verified, only checked for presence and form.
 
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {createConnection, ConnectionFailure, originPublicKeyPublicationMessage, type Connection} from '../src/index.js';
 import {installLockableWallet, type LockableWallet} from './fixtures/lockable-wallet.js';
-import {hostedAccount, keySetOf, oldKeySetOf, signAsHostedAccount} from './fixtures/current-accounts.js';
+import {dataSecretOf, hostedAccount, keySetOf, oldKeySetOf, signAsHostedAccount} from './fixtures/current-accounts.js';
 
 const chainInfo = {
 	id: 1,
@@ -49,7 +54,10 @@ function oldPublicationMessage(origin: string, publicKey: string): string {
 	);
 }
 
-/** A hosted account as an older wallet host returned it: no key set, a signature over the old message. */
+/**
+ * A hosted account as an older wallet host returned it: no key set, a signature over the old message.
+ * It keeps a data secret, which no such host returned, so that what is refused here is the key set.
+ */
 async function olderHostAccount() {
 	const {keySet, ...account} = await hostedAccount(PAGE_ORIGIN);
 	return {
@@ -97,6 +105,8 @@ function rememberWalletAccount(account: Record<string, unknown>) {
 			publicKey: `0x${'cd'.repeat(33)}`,
 			privateKey: STORED_SIGNER_PRIVATE_KEY,
 		},
+		// Present unless a test removes it, so that each test refuses the account for the reason it names.
+		dataSecret: dataSecretOf(STORED_SIGNER_PRIVATE_KEY),
 		metadata: {},
 		mechanismUsed: mechanism,
 		savedDelegations: [],
@@ -229,6 +239,109 @@ describe('a stored account from before the publication named the key set', () =>
 		expect(now().account.address).toBe(A);
 		expect(now().account.keySet).toEqual(keySetOf(STORED_SIGNER_PRIVATE_KEY));
 		expect(localStorage.getItem('__origin_account')).not.toBeNull();
+	});
+});
+
+describe('a stored account from before the data secret', () => {
+	let wallet: LockableWallet | undefined;
+
+	beforeEach(() => {
+		localStorage.clear();
+		sessionStorage.clear();
+		(globalThis as {origin?: string}).origin = PAGE_ORIGIN;
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		wallet?.uninstall();
+		wallet = undefined;
+		delete (globalThis as {origin?: string}).origin;
+		vi.useRealTimers();
+		vi.clearAllMocks();
+	});
+
+	function load() {
+		return track(createConnection({walletHost: WALLET_HOST, chainInfo}));
+	}
+
+	it('signs a hosted account out when it has no data secret, and drops it from both storages', async () => {
+		// Everything else about it is current: a key set from the origin entropy and a publication
+		// signature that verifies. Only a sign-in can produce the data secret, the entropy is not stored.
+		const {dataSecret, ...account} = await hostedAccount(PAGE_ORIGIN);
+		seed(account);
+
+		const {seen, now} = load();
+		await vi.advanceTimersByTimeAsync(200);
+
+		expect(now().step).toBe('Idle');
+		expect(now().loading).toBe(false);
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+		expect(localStorage.getItem('__origin_account')).toBeNull();
+		expect(sessionStorage.getItem('__origin_account')).toBeNull();
+	});
+
+	it('signs a wallet account out when it has no data secret', async () => {
+		wallet = installLockableWallet({uuid: 'uuid-r', name: WALLET_NAME, rdns: 'com.example.r', accounts: [A]});
+		rememberWalletAccount({keySet: keySetOf(STORED_SIGNER_PRIVATE_KEY), dataSecret: undefined});
+
+		const {seen, now} = load();
+		await vi.advanceTimersByTimeAsync(500);
+
+		expect(now().step).toBe('Idle');
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+		// Not even waited for: the wallet was never asked for its accounts.
+		expect(wallet.getAccountsCalls()).toBe(0);
+		expect(localStorage.getItem('__origin_account')).toBeNull();
+	});
+
+	it.each([
+		['too short', `0x${'ab'.repeat(31)}`],
+		['not hex', `0x${'zz'.repeat(32)}`],
+		['without the 0x prefix', 'ab'.repeat(32)],
+		['not a string', 42],
+		['empty', ''],
+	])('signs an account out when its data secret is %s', async (_name, dataSecret) => {
+		seed({...(await hostedAccount(PAGE_ORIGIN)), dataSecret});
+
+		const {seen, now} = load();
+		await vi.advanceTimersByTimeAsync(200);
+
+		expect(now().step).toBe('Idle');
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+		expect(localStorage.getItem('__origin_account')).toBeNull();
+	});
+
+	it('signs an account out when its data secret is one of its other private keys', async () => {
+		// The shortcut an integration is most likely to take to fill the field in (the signer's key is
+		// what apps used as a root before): it would make that key's exposure the data's.
+		const account = await hostedAccount(PAGE_ORIGIN);
+		for (const dataSecret of [
+			account.signer.privateKey,
+			account.keySet.signing.privateKey,
+			account.keySet.encryption.privateKey,
+		]) {
+			localStorage.clear();
+			sessionStorage.clear();
+			seed({...account, dataSecret});
+
+			const {seen, now} = load();
+			await vi.advanceTimersByTimeAsync(200);
+
+			expect(now().step).toBe('Idle');
+			expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+			expect(localStorage.getItem('__origin_account')).toBeNull();
+		}
+	});
+
+	it('keeps a wallet account with a key set, a data secret and no publication signature yet', async () => {
+		wallet = installLockableWallet({uuid: 'uuid-r', name: WALLET_NAME, rdns: 'com.example.r', accounts: [A]});
+		rememberWalletAccount({keySet: keySetOf(STORED_SIGNER_PRIVATE_KEY)});
+
+		const {now} = load();
+		await vi.advanceTimersByTimeAsync(500);
+
+		expect(now().step).toBe('SignedIn');
+		expect(now().account.dataSecret).toBe(dataSecretOf(STORED_SIGNER_PRIVATE_KEY));
 	});
 });
 
@@ -380,5 +493,28 @@ describe('an account from an out-of-date wallet host', () => {
 		expect(settled.error).toBeUndefined();
 		expect(now().step).toBe('SignedIn');
 		expect(now().account.keySet).toEqual(current.keySet);
+		// With its data secret, handed to the app and stored with the account.
+		expect(now().account.dataSecret).toBe(current.dataSecret);
+		expect(JSON.parse(localStorage.getItem('__origin_account')!).dataSecret).toBe(current.dataSecret);
+	});
+
+	it('fails sign-in with "the wallet host is out of date" when the account has no data secret', async () => {
+		// A host built before `deriveOriginKeys` returned one: its key set and its publication are
+		// current, and it still cannot sign in, since nothing but a current host can produce the secret.
+		const {dataSecret, ...account} = await hostedAccount(PAGE_ORIGIN);
+		const {seen, now, settled} = await signInWith(account);
+
+		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
+		expect(now().step).toBe('Idle');
+		expect(now().error.message).toMatch(
+			/^the wallet host is out of date: it returned an account without a data secret/,
+		);
+		expect(now().error.cause).toEqual({type: 'wallet-host-out-of-date'});
+		expect(now().error.reason).toBe('failed');
+		expect(settled.error).toBeInstanceOf(ConnectionFailure);
+		expect((settled.error as Error).message).toMatch(/the wallet host is out of date/);
+		// Refused, not stored.
+		expect(localStorage.getItem('__origin_account')).toBeNull();
+		expect(sessionStorage.getItem('__origin_account')).toBeNull();
 	});
 });

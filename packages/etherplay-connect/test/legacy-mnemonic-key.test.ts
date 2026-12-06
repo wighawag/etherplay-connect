@@ -26,7 +26,7 @@ import type {
 	AccountGenerator,
 } from '@etherplay/wallet-connector';
 import {createConnection, type ChainInfo} from '../src/index.js';
-import {hostedAccount, keySetOf} from './fixtures/current-accounts.js';
+import {dataSecretOf, hostedAccount, keySetOf} from './fixtures/current-accounts.js';
 
 type MockUnderlyingProvider = {request: ReturnType<typeof vi.fn>};
 
@@ -93,9 +93,9 @@ const chainInfo: ChainInfo<MockUnderlyingProvider> = {
 };
 
 /**
- * What an older version of the library left behind, entropy field included. With a key set beside
- * it, which no version ever wrote together with the entropy key: an account without one is dropped
- * on load (see `outdated-accounts.test.ts`), and the stripping must hold on its own.
+ * What an older version of the library left behind, entropy field included. With a key set and a
+ * data secret beside it, which no version ever wrote together with the entropy key: an account
+ * without them is dropped on load (see `outdated-accounts.test.ts`), and the stripping must hold on its own.
  */
 function legacyStoredAccount() {
 	return {
@@ -108,6 +108,7 @@ function legacyStoredAccount() {
 			mnemonicKey: LEGACY_ENTROPY,
 		},
 		keySet: keySetOf(SIGNER_PRIVATE_KEY),
+		dataSecret: dataSecretOf(SIGNER_PRIVATE_KEY),
 		metadata: {},
 		mechanismUsed: {type: 'wallet', name: 'MockWallet', address: ACCOUNT},
 		savedPublicKeyPublicationSignature: undefined,
