@@ -449,7 +449,10 @@ describe('an account from an out-of-date wallet host', () => {
 
 		expect(seen.some((s) => s.step === 'SignedIn')).toBe(false);
 		expect(now().step).toBe('Idle');
-		expect(now().error.message).toMatch(/the wallet host is out of date/);
+		// Named for what is missing: this account has a data secret, so it is the key set's message.
+		expect(now().error.message).toMatch(
+			/^the wallet host is out of date: it returned an account without a publication of its key set/,
+		);
 		expect(now().error.cause).toEqual({type: 'wallet-host-out-of-date'});
 		expect(settled.error).toBeInstanceOf(ConnectionFailure);
 		expect((settled.error as Error).message).toMatch(/the wallet host is out of date/);

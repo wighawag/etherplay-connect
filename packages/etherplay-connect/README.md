@@ -809,25 +809,28 @@ The root your app derives the keys of the account's **data** from: a store synce
 ```typescript
 import {hkdf} from '@noble/hashes/hkdf';
 import {sha256} from '@noble/hashes/sha2';
-import {hexToBytes} from '@noble/hashes/utils';
+import {hexToBytes, utf8ToBytes} from '@noble/hashes/utils';
 
 const {account} = await connection.ensureConnected();
 const root = hexToBytes(account.dataSecret.slice(2));
+const noSalt = new Uint8Array(0);
 // One key per purpose, each under a label of your own. Never the secret itself.
-const signingSeed = hkdf(sha256, root, new Uint8Array(0), 'my-app sync signing key', 32);
-const encryptionKey = hkdf(sha256, root, new Uint8Array(0), 'my-app sync encryption key', 32);
+const signingSeed = hkdf(sha256, root, noSalt, utf8ToBytes('my-app sync signing key'), 32);
+const encryptionKey = hkdf(sha256, root, noSalt, utf8ToBytes('my-app sync encryption key'), 32);
 ```
 
 **It is a root, not a key.** Derive one key per purpose from it under labels of your own (HKDF-SHA256, as above or with WebCrypto), and never sign or encrypt with it directly: that is what keeps two uses in one app independent of each other. A library that asks for "the account's secret" and derives its own keys under its own labels is the intended consumer. [`@synqable/waxdb`](https://github.com/wighawag/synqable) is one: pass `account.dataSecret` as the store's `privateKey`, and it derives its Ed25519 owner key and its payload encryption key from it.
 
 **Use it instead of `signer.privateKey` or a `keySet` key** as that root. The signer sends transactions and signs delegations, so its public key is public, and whatever is derived from its private key falls with it; a key-set key signs or decrypts for other services (missiv, the push server), and sharing a root with them lets one's compromise or rotation reach the other. The data secret is derived for this and nothing else: HKDF-SHA256 of the origin entropy with an empty salt under the label `ORIGIN_DATA_SECRET_LABEL` (`deriveDataSecret` in `@etherplay/connect-core`, re-exported here), a sibling of the signer and of the key set, so none of the three gives another. The entropy is not stored, so it cannot be re-derived from a stored account: `account.dataSecret` is the value to use. It is persisted with the account, like `signer.privateKey`.
 
+**It relies on a deterministic signature**, exactly as the signer and the key set do: all three come from the account's signature over `originKeyMessage(origin)`, which an EOA wallet produces identically every time (RFC 6979). A wallet that does not (a contract account, some MPC signers) gets another signer, key set and data secret at each sign-in, and for the data secret that shows as synced data that looks empty. Such accounts are not supported on the wallet path today.
+
 **What changes it.** Nothing today: one account at one origin has one data secret. It follows the origin entropy, so anything that will change the signer and the key set will change it with them: a rotated signer after a compromise (a later `keyVersion`), another owner taking over as the operator of a Safe, a post-quantum root. That is deliberate, since whoever obtained the old entropy holds the old data secret. When those exist, the keys you derived change too, and your data has to be moved to the new ones by a device that holds both (for a waxdb record: read under the old owner, write under the new one, retire the old record).
 
-**Accounts from before it sign in once more**, as for the key set (below), and for the same reason, the entropy is not stored:
+**Accounts from before it sign in once more**, as for the key set (see "Accounts from before the key set"), and for the same reason, the entropy is not stored:
 
 - **On load**, a stored account without a `dataSecret` (or with one that is not 32 bytes of lowercase hex, or that equals one of the account's other private keys) is removed from both storages and the connection rests on `Idle`. A wallet account signs `originKeyMessage` once more; a hosted account goes through sign-in again. Unlike the key set, a stored data secret cannot be verified, since nothing the account signed names it: only its presence and form are checked.
-- **From the wallet host**, an account without one (a host built before this) is not signed in: the same `error.cause` `{type: 'wallet-host-out-of-date'}` as below, with `error.message` starting `the wallet host is out of date`. Redeploy the wallet host before shipping this version. Nothing else moves, so an app still on the previous version keeps working against the redeployed host.
+- **From the wallet host**, an account without one (a host built before this) is not signed in: the same `error.cause` `{type: 'wallet-host-out-of-date'}` as for the key set, with `error.message` starting `the wallet host is out of date`. Redeploy the wallet host before shipping this version. Nothing else moves, so an app still on the previous version keeps working against the redeployed host.
 
 ### `account.savedDelegations`
 
