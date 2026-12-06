@@ -3,6 +3,8 @@ import {hexToBytes, bytesToHex} from '@noble/hashes/utils';
 import {wordlist} from '@scure/bip39/wordlists/english';
 import {HDKey} from '@scure/bip32';
 import {keccak_256} from '@noble/hashes/sha3';
+import {hkdf} from '@noble/hashes/hkdf';
+import {sha256} from '@noble/hashes/sha2';
 import {secp256k1} from '@noble/curves/secp256k1';
 import {delegationMessage} from '@etherplay/delegation';
 import {deriveKeySet, originPublicKeyPublicationMessage} from 'delegated-identity';
@@ -46,23 +48,60 @@ export function fromMnemonicToHDKey(mnemonic: string, index: number): HDKey {
 }
 
 /**
+ * The HKDF label of the data secret. PERMANENT: another label is another secret, so every key an app
+ * derived from the old one is gone, and with it whatever those keys owned or encrypted (for a waxdb
+ * record, its owner). Pinned in this package's tests.
+ */
+export const ORIGIN_DATA_SECRET_LABEL = 'etherplay-connect origin data secret';
+
+/**
+ * The data secret of an origin account: 32 bytes an app uses as the ROOT of the keys that own and
+ * encrypt this account's data in that app (a synced store, an encrypted backup).
+ *
+ * HKDF-SHA256 of the origin entropy (`originKey`, the hash of the account's signature over
+ * `originKeyMessage(origin)`) with an empty salt, under its own label: the shape of
+ * `delegated-identity`'s `deriveKeySet`, so it is a sibling of the signer and of the key set. None of
+ * the three gives another, and none gives the entropy.
+ *
+ * NOT A KEY. An app derives one key per purpose from it, under labels of its own (HKDF again), and
+ * never signs or encrypts with it directly: that is what keeps two uses in one app independent of
+ * each other.
+ *
+ * The input is the origin ENTROPY, never `signer.privateKey` (its public key is public, so whatever
+ * is derived from it falls with it, see `deriveOriginKeys`) and never a key-set key (those sign and
+ * decrypt for other services). Apps do not call this: the entropy is not kept, so the value to use is
+ * `account.dataSecret`. Exported for the two sign-in paths, and for whoever checks the derivation.
+ */
+export function deriveDataSecret(originKey: `0x${string}`): `0x${string}` {
+	const ikm = hexToBytes(originKey.slice(2));
+	if (ikm.length !== 32) {
+		throw new Error('the origin entropy must be 32 bytes');
+	}
+	return `0x${bytesToHex(hkdf(sha256, ikm, new Uint8Array(0), ORIGIN_DATA_SECRET_LABEL, 32))}`;
+}
+
+/**
  * What one account holds at one origin, from the account's signature over `originKeyMessage(origin)`:
- * the origin signer (the on-chain delegate of `savedDelegations`) and, beside it, the key set
+ * the origin signer (the on-chain delegate of `savedDelegations`), beside it the key set
  * (Ed25519 to sign, X25519 to be encrypted to) that missiv, the push notification server and the
- * trigger service check.
+ * trigger service check, and beside those the data secret, the root an app derives the keys of this
+ * account's data from (`deriveDataSecret`).
  *
  * THE derivation, written once, and used by both paths that sign in: the wallet host's
  * `deriveOriginAccount` and `@etherplay/connect`'s wallet path. That is what keeps a hosted account
  * portable: its mnemonic imported into a wallet signs `originKeyMessage(origin)` with the same key
  * into the same (deterministic, RFC 6979) signature, so it lands here with the same input and gets
- * the same signer and the same key set.
+ * the same signer, the same key set and the same data secret.
  *
- * Both come from the origin ENTROPY (`originKey`), never one from the other. In particular the key
- * set is NOT derived from the signer's private key: the signer sends transactions and signs
- * delegations, so its public key is public, and once a quantum computer exists anything derived from
- * its private key is derivable by whoever recovers that key from the public one. From the entropy,
- * the key set falls only with the root itself, which is what a post-quantum root will fix (see
- * `plans/post-quantum-readiness.md`). Today, with an ECDSA root, the two are equally exposed.
+ * All three come from the origin ENTROPY (`originKey`), never one from another. In particular the key
+ * set and the data secret are NOT derived from the signer's private key: the signer sends
+ * transactions and signs delegations, so its public key is public, and once a quantum computer exists
+ * anything derived from its private key is derivable by whoever recovers that key from the public
+ * one. From the entropy, they fall only with the root itself, which is what a post-quantum root will
+ * fix (see `plans/post-quantum-readiness.md`). Today, with an ECDSA root, all are equally exposed.
+ *
+ * Because all three follow the entropy, all three change together when it does: the next
+ * `keyVersion`, another operator of a Safe, a post-quantum root (`plans/origin-data-secret.md`).
  *
  * `originKey` is not returned: it reconstructs every key this origin could ever derive, and what
  * this returns gets persisted. See `OriginAccount['signer']`.
@@ -71,7 +110,8 @@ export function deriveOriginKeys(originKeySignature: `0x${string}`, accountGener
 	const originKey = fromSignatureToKey(originKeySignature);
 	const originAccount = accountGenerator.fromMnemonicToAccount(fromEntropyKeyToMnemonic(originKey), 0);
 	const keySet = deriveKeySet(originKey);
-	return {originAccount, keySet};
+	const dataSecret = deriveDataSecret(originKey);
+	return {originAccount, keySet, dataSecret};
 }
 
 export function deriveEtherplayAccount(
@@ -114,7 +154,7 @@ export async function deriveOriginAccount(
 
 	const originKeySignature = await accountGenerator.signTextMessage(originKeyMessage(origin), accountObject.privateKey);
 
-	const {originAccount, keySet} = deriveOriginKeys(originKeySignature, accountGenerator);
+	const {originAccount, keySet, dataSecret} = deriveOriginKeys(originKeySignature, accountGenerator);
 
 	// The publication names the key set, not the signer's secp256k1 key.
 	const savedPublicKeyPublicationSignature = await accountGenerator.signTextMessage(
@@ -158,6 +198,7 @@ export async function deriveOriginAccount(
 			privateKey: originAccount.privateKey,
 		},
 		keySet,
+		dataSecret,
 		metadata: {},
 		mechanismUsed: account.signer.mechanismUsed,
 		savedPublicKeyPublicationSignature,

@@ -73,6 +73,7 @@ When a **different owner** signs in as the Safe, they derive a different signer.
 - connect detects it (the Safe's current publication names a key set that is not the one this owner derives) and asks the user to confirm taking over, saying what it costs;
 - the new key set needs a new Safe-approved publication, and each delegation a new Safe-approved signature;
 - direct messages encrypted to the previous key set stay unreadable to the new operator;
+- the Safe's app data at that origin starts empty for the new operator: the data secret (`plans/origin-data-secret.md`) comes from the same owner signature as the signer and the key set, so the new operator has another one and cannot derive the previous one;
 - the previous operator's signer still holds its on-chain delegations until they are revoked (the kill switch in `plans/signer-rotation-and-kill-switch.md`, run by the Safe).
 
 The same last point applies when the operator is **removed as an owner**: the Safe's remaining owners must rotate and revoke. Must be in the user-facing docs.

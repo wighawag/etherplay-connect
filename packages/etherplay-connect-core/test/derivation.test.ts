@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {hkdfSync} from 'node:crypto';
 import {keccak_256} from '@noble/hashes/sha3';
 import {bytesToHex} from '@noble/hashes/utils';
 import {secp256k1} from '@noble/curves/secp256k1';
@@ -6,8 +7,11 @@ import type {AccountGenerator, PrivateKeyAccount} from '@etherplay/wallet-connec
 import {recoverAccount} from 'delegated-identity';
 import {
 	delegationMessage,
+	deriveDataSecret,
 	deriveKeySet,
 	deriveOriginAccount,
+	deriveOriginKeys,
+	ORIGIN_DATA_SECRET_LABEL,
 	fromMnemonicToHDKey,
 	fromPublicKey,
 	fromSignatureToKey,
@@ -131,7 +135,89 @@ describe('originPublicKeyPublicationMessage', () => {
 	});
 });
 
+// Frozen: the data secret is the root of every key an app derives for an account's data, so another
+// label, salt, hash or length is another secret, and whatever those keys owned or encrypted (a waxdb
+// record's owner, its payload) is lost to every user at once.
+describe('deriveDataSecret', () => {
+	const ENTROPY = `0x${'42'.repeat(32)}` as const;
+
+	it('is HKDF-SHA256 of the origin entropy, empty salt, under exactly this label', () => {
+		expect(ORIGIN_DATA_SECRET_LABEL).toBe('etherplay-connect origin data secret');
+		// Computed with `node:crypto`, not with the library the implementation uses...
+		const expected = Buffer.from(
+			hkdfSync('sha256', Buffer.from(ENTROPY.slice(2), 'hex'), Buffer.alloc(0), ORIGIN_DATA_SECRET_LABEL, 32),
+		).toString('hex');
+		expect(deriveDataSecret(ENTROPY)).toBe(`0x${expected}`);
+		// ...and pinned as bytes, so a change to the label constant itself fails too.
+		expect(deriveDataSecret(ENTROPY)).toBe('0x7eef1e19a7c920d42fe1a64a47395ce8abe1b48fc279dbf8492c244a5e9878c0');
+	});
+
+	it('is not the entropy, nor a key of the key set derived from it', () => {
+		const dataSecret = deriveDataSecret(ENTROPY);
+		const keySet = deriveKeySet(ENTROPY);
+		expect(dataSecret).not.toBe(ENTROPY);
+		expect(dataSecret).not.toBe(keySet.signing.privateKey);
+		expect(dataSecret).not.toBe(keySet.encryption.privateKey);
+	});
+
+	it('refuses an input that is not 32 bytes', () => {
+		expect(() => deriveDataSecret(`0x${'42'.repeat(31)}`)).toThrow(/32 bytes/);
+	});
+});
+
 describe('deriveOriginAccount', () => {
+	it('derives the data secret from the origin entropy, beside the signer and the key set', async () => {
+		const account = anAccount();
+		const originAccount = await deriveOriginAccount(ORIGIN, account, accountGenerator);
+
+		const accountObject = accountGenerator.fromMnemonicToAccount(
+			fromEntropyKeyToMnemonic(account.localAccount.key),
+			account.localAccount.index,
+		);
+		const originKeySignature = await accountGenerator.signTextMessage(
+			originKeyMessage(ORIGIN),
+			accountObject.privateKey,
+		);
+		const originKey = fromSignatureToKey(originKeySignature);
+		expect(originAccount.dataSecret).toBe(deriveDataSecret(originKey));
+		expect(originAccount.dataSecret).toMatch(/^0x[0-9a-f]{64}$/);
+		// The one derivation both sign-in paths call returns the same value: the wallet path gets its
+		// data secret from here, with the signature the wallet gave it.
+		expect(deriveOriginKeys(originKeySignature, accountGenerator).dataSecret).toBe(originAccount.dataSecret);
+
+		// NOT from the signer's private key (its public key is public, so what is derived from it falls
+		// with it), and not one of the keys that do something else.
+		expect(originAccount.dataSecret).not.toBe(deriveDataSecret(originAccount.signer.privateKey));
+		expect(originAccount.dataSecret).not.toBe(originAccount.signer.privateKey);
+		expect(originAccount.dataSecret).not.toBe(originAccount.keySet.signing.privateKey);
+		expect(originAccount.dataSecret).not.toBe(originAccount.keySet.encryption.privateKey);
+		// ...and it is not the entropy itself, which must not be at rest in an app's storage.
+		expect(originAccount.dataSecret).not.toBe(originKey);
+	});
+
+	it('derives another data secret for another origin and for another account', async () => {
+		const here = await deriveOriginAccount(ORIGIN, anAccount(), accountGenerator);
+		const elsewhere = await deriveOriginAccount('https://other.example.com', anAccount(), accountGenerator);
+		const otherKey = `0x${'22'.repeat(32)}` as const;
+		const someoneElse = await deriveOriginAccount(
+			ORIGIN,
+			{
+				...anAccount(),
+				localAccount: {
+					address: accountGenerator.fromMnemonicToAccount(fromEntropyKeyToMnemonic(otherKey), 0).address,
+					index: 0,
+					key: otherKey,
+				},
+			},
+			accountGenerator,
+		);
+
+		// Per (account, origin), like the signer: two apps cannot link a user through it, nor read each
+		// other's data, and two users of one app share nothing.
+		expect(elsewhere.dataSecret).not.toBe(here.dataSecret);
+		expect(someoneElse.dataSecret).not.toBe(here.dataSecret);
+	});
+
 	it('mints nothing when nothing was granted', async () => {
 		signedMessages.length = 0;
 		const originAccount = await deriveOriginAccount(ORIGIN, anAccount(), accountGenerator);
@@ -301,6 +387,8 @@ describe('deriveOriginAccount', () => {
 		expect(second.savedDelegations).toEqual(first.savedDelegations);
 		// ...and one key set and one publication of it, so every device publishes the same keys.
 		expect(second.keySet).toEqual(first.keySet);
+		// ...and one data secret, so every device derives the same keys for the account's data.
+		expect(second.dataSecret).toBe(first.dataSecret);
 		expect(second.savedPublicKeyPublicationSignature).toBe(first.savedPublicKeyPublicationSignature);
 	});
 

@@ -21,6 +21,8 @@ import {
 	type OriginAccount,
 	type KeySet,
 	deriveKeySet,
+	deriveDataSecret,
+	ORIGIN_DATA_SECRET_LABEL,
 	originPublicKeyPublicationMessage,
 	originKeyMessage,
 	delegationMessage,
@@ -47,6 +49,11 @@ export {
 	// An account's key set comes from its origin entropy, which is never stored, so it cannot be
 	// re-derived from a stored account: `account.keySet` is the value to use.
 	deriveKeySet,
+	// How `account.dataSecret` is derived from the origin entropy, and the label it is derived under,
+	// for whoever checks the derivation. Like the key set it cannot be re-derived from a stored account
+	// (the entropy is never stored): `account.dataSecret` is the value to use.
+	deriveDataSecret,
+	ORIGIN_DATA_SECRET_LABEL,
 	originKeyMessage,
 	// The delegation feature, re-exported so an app has one import: the message an owner signs, its
 	// digest, the ABI of the contract that verifies it, and the lookup that picks the credential for
@@ -887,6 +894,36 @@ function keySetFromSignerKey(account: OriginAccount): boolean {
  */
 const WALLET_HOST_OUT_OF_DATE_MESSAGE =
 	'the wallet host is out of date: it returned an account without a publication of its key set, sign-in refused';
+
+/**
+ * Whether an account carries a data secret (`OriginAccount['dataSecret']`): 32 bytes of lowercase hex,
+ * and not one of the account's other private keys.
+ *
+ * That is all that can be checked. Unlike the key set, nothing the account signed names the data
+ * secret, and the origin entropy it derives from is not stored, so a stored value cannot be VERIFIED,
+ * and a missing one cannot be added: it has to come from a sign-in. The comparison with the other keys
+ * catches the one wrong value an integration is most likely to put there (the signer's private key is
+ * what apps used as a root before this existed), which would make that key's exposure the data's.
+ */
+function hasDataSecret(account: OriginAccount): boolean {
+	const dataSecret = account?.dataSecret;
+	if (typeof dataSecret !== 'string' || !/^0x[0-9a-f]{64}$/.test(dataSecret)) {
+		return false;
+	}
+	const otherKeys = [
+		account.signer?.privateKey,
+		account.keySet?.signing?.privateKey,
+		account.keySet?.encryption?.privateKey,
+	];
+	return !otherKeys.some((key) => typeof key === 'string' && key.toLowerCase() === dataSecret);
+}
+
+/**
+ * The error a hosted sign-in rests on when the wallet host returned an account without a data secret:
+ * a host built before `deriveOriginKeys` returned one. Same cause as above, the host must be updated.
+ */
+const WALLET_HOST_WITHOUT_DATA_SECRET_MESSAGE =
+	'the wallet host is out of date: it returned an account without a data secret, sign-in refused';
 
 function reasonForHostRefusal(refusal: {type?: string} | undefined): ConnectionFailureReason {
 	return refusal?.type === 'cross-origin-blocked' ? 'cross-origin-blocked' : 'host-refused';
@@ -2342,8 +2379,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		}
 		// The same derivation as the hosted path (`deriveOriginAccount`), by construction: one function.
 		// That is what lets a hosted account's mnemonic, imported into a wallet, sign in here to the same
-		// signer and key set.
-		const {originAccount, keySet} = deriveOriginKeys(signature, walletConnector.accountGenerator);
+		// signer, key set and data secret.
+		const {originAccount, keySet, dataSecret} = deriveOriginKeys(signature, walletConnector.accountGenerator);
 
 		const account = {
 			address: $connection.mechanism.address as `0x${string}`,
@@ -2356,6 +2393,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				privateKey: originAccount.privateKey,
 			},
 			keySet,
+			dataSecret,
 			metadata: {},
 			mechanismUsed: $connection.mechanism,
 			// Empty until `getSignatureForPublicKeyPublication` is first called, which asks the wallet and
@@ -3232,7 +3270,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 					const result = withoutEntropyKey(await popup);
 					// The wallet host is deployed separately: an older one returns no key set, or a publication
 					// signature over the old message, which no service accepts and which a hosted account
-					// cannot replace after sign-in. Refused here rather than stored, with a reason to show.
+					// cannot replace after sign-in. Likewise an account without a data secret, which only a
+					// sign-in at a current host can produce. Refused here rather than stored, with a reason to show.
 					const current = await isCurrentOriginAccount(result, {publicationRequired: true});
 					// The same ownership check as the failure path below, for the same reason. Connecting a
 					// wallet meanwhile does not close the popup, so it can still finish, and signing its account
@@ -3248,7 +3287,9 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 							wallet: undefined,
 							wallets: $connection.wallets,
 							error: {
-								message: WALLET_HOST_OUT_OF_DATE_MESSAGE,
+								message: hasDataSecret(result)
+									? WALLET_HOST_OUT_OF_DATE_MESSAGE
+									: WALLET_HOST_WITHOUT_DATA_SECRET_MESSAGE,
 								cause: {type: 'wallet-host-out-of-date'},
 								reason: 'failed',
 							},
@@ -4414,6 +4455,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	 * every device that signs in afresh, and services hold one key set per account. Detectable because
 	 * the signer's private key is stored beside it.
 	 *
+	 * It must also carry a data secret (`hasDataSecret`), which `deriveOriginKeys` has returned since
+	 * connect-core 0.10. An account from before that has none, and none can be added to it, since the
+	 * origin entropy is not stored: it signs in again, wallet account included (one more signature over
+	 * `originKeyMessage`). Keeping such an account signed in would hand the app an account with no root
+	 * for its data, which an app can only work around with one of the keys it must not use.
+	 *
 	 * A stored wallet account with no saved signature yet is current too: the wallet path asks for the
 	 * publication lazily (`getSignatureForPublicKeyPublication`), so it signs the current message the
 	 * first time it is asked. A hosted account cannot sign after the fact, so it must carry one, and
@@ -4427,6 +4474,9 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			return false;
 		}
 		if (keySetFromSignerKey(account)) {
+			return false;
+		}
+		if (!hasDataSecret(account)) {
 			return false;
 		}
 		const kept = account.savedPublicKeyPublicationSignature;

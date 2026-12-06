@@ -1,12 +1,14 @@
 // Accounts in the current format, for tests that seed storage or answer as the wallet host.
 //
-// A stored or returned account is only restored or signed in when it carries a key set and its
+// A stored or returned account is only restored or signed in when it carries a key set, its
 // saved publication signature is the account's own over `originPublicKeyPublicationMessage(origin,
-// keySet)` (a wallet account may have none yet). So a hosted account here is a REAL one, built by
-// `deriveOriginAccount` exactly as the wallet host builds it, and a wallet account carries a key set
-// and no signature, which is what the wallet path stores until the app first asks for the publication.
+// keySet)` (a wallet account may have none yet), and it carries a data secret. So a hosted account
+// here is a REAL one, built by `deriveOriginAccount` exactly as the wallet host builds it, and a
+// wallet account carries a key set, a data secret and no signature, which is what the wallet path
+// stores until the app first asks for the publication.
 
 import {
+	deriveDataSecret,
 	deriveKeySet,
 	deriveOriginAccount,
 	fromEntropyKeyToMnemonic,
@@ -32,6 +34,17 @@ export function keySetOf(signerPrivateKey: `0x${string}`): KeySet {
 /** The key set connect 0.19 and 0.20 derived for this signer: from its private key. Outdated now. */
 export function oldKeySetOf(signerPrivateKey: `0x${string}`): KeySet {
 	return deriveKeySet(signerPrivateKey);
+}
+
+/**
+ * A well-formed data secret for a stored account whose signer has this private key, as the current
+ * derivation would leave it: from a stand-in for the origin entropy (the same one as `keySetOf`), so
+ * it is not the signer's key nor a key of that key set. A stored account without one is refused as
+ * outdated.
+ */
+export function dataSecretOf(signerPrivateKey: `0x${string}`): `0x${string}` {
+	const last = (parseInt(signerPrivateKey.slice(-2), 16) ^ 1).toString(16).padStart(2, '0');
+	return deriveDataSecret(`${signerPrivateKey.slice(0, -2)}${last}` as `0x${string}`);
 }
 
 /**

@@ -83,6 +83,12 @@ The origin signer is not only a transaction signer. `originPublicKeyPublicationM
 - A random per-device key is not an available alternative to versioning: mail encrypted to device A could not be read on device B. Determinism is load-bearing for a reason unrelated to delegation.
 - Rotation must re-publish for the new version, and a client must be able to derive *older* versions on demand to read old mail. With an integer version and the account key in hand, it can.
 
+### Rotation rotates the data secret too
+
+Added 2026-12-06 with `plans/origin-data-secret.md`. The account carries a data secret (`account.dataSecret`), the root an app derives the keys of the account's data from, and it is HKDF of the same origin entropy as the signer and the key set. So it is per `keyVersion`, and it has to be: the phished signature IS the entropy, so the attacker holds that version's data secret, and one that survived the rotation would be one the attacker keeps. Deriving it from anything stable across versions means either from what the attacker has, or from a second signed message at every sign-in, which is a second prompt and just as phishable.
+
+The consequence for the rotation flow: the keys an app derived change, so its data has to move (for a waxdb record, a new owner, which starts empty). The device that rotates is the one place where the old and the new secret exist together without another authentication, so the rotation must give the app the chance to migrate there, before the old account is discarded. That is within the rule below ("exactly one version's key leaves a session"): the old secret is already in that device's storage. A device arriving later finds the migrated data, or, if nobody migrated, pushes what it holds locally.
+
 ### The cross-device signal is `withdrawn`
 
 A second device must not silently derive and use a key the account has already burned.
