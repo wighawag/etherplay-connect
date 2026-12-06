@@ -167,7 +167,9 @@ export function createPopupLauncher<T>() {
 				return;
 			}
 			if (messageEvent.origin === expectedOrigin) {
-				console.log(messageEvent);
+				// The event is NOT logged: its `data.result` is the signed-in account, with the origin
+				// signer's private key, the key set's private keys and the data secret. A console is read by
+				// browser extensions, error reporters that capture it, and whoever is shown the screen.
 				if (id == data.id) {
 					if (data.error) {
 						console.error(`ERROR`, data.error);
