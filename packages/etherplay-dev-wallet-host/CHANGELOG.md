@@ -1,5 +1,11 @@
 # @etherplay/dev-wallet-host
 
+## 0.4.0
+
+### Minor Changes
+
+- 3b84e37: Rebuilt on the `@etherplay/connect-core` that returns the account's data secret (`dataSecret`), as `@etherplay/connect` now requires: an account from an older build of this host is refused as out of date.
+
 ## 0.3.0
 
 ### Minor Changes
