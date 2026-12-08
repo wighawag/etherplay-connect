@@ -971,7 +971,12 @@ export type ConnectionStore<
 	// nothing, so it is safe to call while rendering. The standalone `canActAs(connection, address)`
 	// is the same answer against a state you already hold (a `$connection` in a reactive block).
 	canActAs: (address: `0x${string}`) => boolean;
-	requestSignature: () => Promise<void>;
+	// Ask the wallet for the sign-in signature. `options.doNotStoreLocally` decides, for this
+	// sign-in, whether the origin account is saved; without it, the choice of the `connect()` or
+	// `ensureConnected()` that brought the wallet here stands. Pass it from a confirm screen that
+	// asks the user ("do not ask again on this device"): after a reload that auto-connected to the
+	// last wallet, no call has made that choice.
+	requestSignature: (options?: {doNotStoreLocally?: boolean}) => Promise<void>;
 	connectToAddress: (
 		address: `0x${string}`,
 		options?: {requireUserConfirmationBeforeSignatureRequest: boolean},
@@ -2326,9 +2331,14 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		});
 	}
 
-	async function requestSignature() {
+	async function requestSignature(options?: {doNotStoreLocally?: boolean}) {
 		if ($connection.step !== 'WalletConnected' && $connection.step !== 'WaitingForSignature') {
 			throw new Error(`invalid step: ${$connection.step}, needs to be WalletConnected`);
+		}
+		// The sign-in's own choice, when it makes one: the flag is otherwise whatever the last
+		// `connect()` set, which after an auto-connect on load is no choice at all.
+		if (options?.doNotStoreLocally !== undefined) {
+			remember = !options.doNotStoreLocally;
 		}
 
 		const provider = $connection.wallet.provider;
