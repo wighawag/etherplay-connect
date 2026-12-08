@@ -762,24 +762,24 @@ reproduce it and then drift from it.
 
 ### ConnectionStore Methods
 
-| Method                                         | Description                                                                                             |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `subscribe(callback)`                          | Subscribe to state changes                                                                              |
-| `connect(mechanism?, options?)`                | Initiate connection from the user's choice; bare, with no wallet named, opens the picker                |
-| `cancel()`                                     | Cancel ongoing connection and drop the wallet                                                           |
-| `back(step)`                                   | Navigate back to previous step (drops the wallet)                                                       |
-| `disconnect()`                                 | Disconnect and clear stored data                                                                        |
-| `selectWallet(name?, options?)`                | Pick a wallet for reads without connect (`WalletChosen`); `options.doNotStoreLocally` skips persistence |
-| `requestSignature()`                           | Request signature for session account                                                                   |
-| `connectToAddress(address, options?)`          | Connect to specific wallet address                                                                      |
-| `switchWalletChain(chainInfo?)`                | Switch wallet to different chain                                                                        |
-| `unlock()`                                     | Prompt a locked wallet, keeping step, account and wallet (see "What to call on a locked wallet")        |
-| `ensureConnected(step?, mechanism?, options?)` | Promise-based connection to a TARGET: step, wallet, account, chain. Reconnects a locked wallet          |
-| `canActAs(address)`                            | Can this connection sign as that address right now? Reads state, initiates nothing                      |
-| `acknowledgeAddressUnavailable()`              | Dismiss `connection.addressUnavailable`; settles a waiting `ensureConnected` as cancelled               |
-| `isTargetStepReached(connection)`              | Check if target step is reached                                                                         |
-| `getSignatureForPublicKeyPublication()`        | The account's authorisation of its key set (`account.keySet`); a wallet is asked once, it is kept       |
-| `getDelegation(target)`                        | Get a delegation credential                                                                             |
+| Method                                         | Description                                                                                               |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `subscribe(callback)`                          | Subscribe to state changes                                                                                |
+| `connect(mechanism?, options?)`                | Initiate connection from the user's choice; bare, with no wallet named, opens the picker                  |
+| `cancel()`                                     | Cancel ongoing connection and drop the wallet                                                             |
+| `back(step)`                                   | Navigate back to previous step (drops the wallet)                                                         |
+| `disconnect()`                                 | Disconnect and clear stored data                                                                          |
+| `selectWallet(name?, options?)`                | Pick a wallet for reads without connect (`WalletChosen`); `options.doNotStoreLocally` skips persistence   |
+| `requestSignature(options?)`                   | Request signature for session account; `options.doNotStoreLocally` decides whether this sign-in is stored |
+| `connectToAddress(address, options?)`          | Connect to specific wallet address                                                                        |
+| `switchWalletChain(chainInfo?)`                | Switch wallet to different chain                                                                          |
+| `unlock()`                                     | Prompt a locked wallet, keeping step, account and wallet (see "What to call on a locked wallet")          |
+| `ensureConnected(step?, mechanism?, options?)` | Promise-based connection to a TARGET: step, wallet, account, chain. Reconnects a locked wallet            |
+| `canActAs(address)`                            | Can this connection sign as that address right now? Reads state, initiates nothing                        |
+| `acknowledgeAddressUnavailable()`              | Dismiss `connection.addressUnavailable`; settles a waiting `ensureConnected` as cancelled                 |
+| `isTargetStepReached(connection)`              | Check if target step is reached                                                                           |
+| `getSignatureForPublicKeyPublication()`        | The account's authorisation of its key set (`account.keySet`); a wallet is asked once, it is kept         |
+| `getDelegation(target)`                        | Get a delegation credential                                                                               |
 
 ### `getSignatureForPublicKeyPublication()`
 
