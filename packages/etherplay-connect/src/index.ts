@@ -2335,11 +2335,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if ($connection.step !== 'WalletConnected' && $connection.step !== 'WaitingForSignature') {
 			throw new Error(`invalid step: ${$connection.step}, needs to be WalletConnected`);
 		}
-		// The sign-in's own choice, when it makes one: the flag is otherwise whatever the last
-		// `connect()` set, which after an auto-connect on load is no choice at all.
-		if (options?.doNotStoreLocally !== undefined) {
-			remember = !options.doNotStoreLocally;
-		}
+		// The sign-in's own choice, when it makes one, for this sign-in only: without it, whatever the
+		// last `connect()` set (after an auto-connect on load, no choice at all). Kept out of `remember`
+		// so a sign-in that fails leaves the next one to the connect's choice, not to this one.
+		const storeChoice = options?.doNotStoreLocally === undefined ? undefined : !options.doNotStoreLocally;
 
 		const provider = $connection.wallet.provider;
 		const message = originKeyMessage(originToSignWith());
@@ -2429,7 +2428,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			account,
 			wallet: $connection.wallet,
 		});
-		if (remember) {
+		if (storeChoice ?? remember) {
 			saveOriginAccount(account);
 		}
 	}
@@ -2820,7 +2819,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 					(requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
 					!options?.requireUserConfirmationBeforeSignatureRequest
 				) {
-					await requestSignature();
+					// This connect's choice, as for every other sign-in it leads to: `remember` is only set below.
+					await requestSignature({doNotStoreLocally: options?.doNotStoreLocally ?? false});
 					return;
 				}
 				if ($connection.step !== 'WalletChosen') {

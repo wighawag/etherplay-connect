@@ -171,6 +171,32 @@ describe('requestSignature(options)', () => {
 	});
 });
 
+describe('a sign-in that fails', () => {
+	it("leaves the next sign-in to the connect's choice, not to its own", async () => {
+		const handle = createMockWalletHandle('Wallet', [ACCOUNT]);
+		const connection = createConnection({
+			walletHost: 'https://wallet.example.com',
+			walletOnly: true,
+			signingOrigin: 'https://app.example.com',
+			chainInfo,
+			walletConnector: createMockWalletConnector([handle]),
+			autoConnect: false,
+			requestSignatureAutomaticallyIfPossible: false,
+		});
+		await connectWallet(connection);
+		(handle.walletProvider.signMessage as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+			Object.assign(new Error('User rejected'), {code: 4001}),
+		);
+		const refused = connection.requestSignature({doNotStoreLocally: true}).catch(() => {});
+		await vi.advanceTimersByTimeAsync(100);
+		await refused;
+		expect(stepOf(connection)).toBe('WalletConnected');
+
+		await signIn(connection);
+		expect(localStorage.getItem(KEY_ACCOUNT)).not.toBeNull();
+	});
+});
+
 describe('ensureConnected(SignedIn) from WalletConnected', () => {
 	// It asks for the signature itself (`requestSignatureRightAway`) without a connect, so its own
 	// `doNotStoreLocally` must reach that sign-in, as it would through a connect.
