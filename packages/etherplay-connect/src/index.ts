@@ -3719,7 +3719,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 						// The narrow remedy: the wallet is already connected on the right account, so the only
 						// thing between here and `SignedIn` is the signature. Reconnecting would prompt twice.
 						// Failures land on the state as an error, which the subscription below reports.
-						runAttempt(requestSignature());
+						// Its own `doNotStoreLocally` decides this sign-in, as it would through a connect.
+						runAttempt(requestSignature({doNotStoreLocally: opts?.doNotStoreLocally}));
 						return true;
 					}
 					// Nothing started: the pending thing is a click in the app. Reported honestly, so the

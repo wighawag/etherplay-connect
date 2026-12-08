@@ -170,3 +170,32 @@ describe('requestSignature(options)', () => {
 		expect(localStorage.getItem(KEY_ACCOUNT)).toBeNull();
 	});
 });
+
+describe('ensureConnected(SignedIn) from WalletConnected', () => {
+	// It asks for the signature itself (`requestSignatureRightAway`) without a connect, so its own
+	// `doNotStoreLocally` must reach that sign-in, as it would through a connect.
+	it('stores nothing when it says doNotStoreLocally, though the connect said to store', async () => {
+		const connection = createSignInConnection();
+		await connectWallet(connection);
+		const ensuring = connection.ensureConnected('SignedIn', undefined, {
+			requestSignatureRightAway: true,
+			doNotStoreLocally: true,
+		});
+		await vi.advanceTimersByTimeAsync(100);
+		await ensuring;
+		expect(stepOf(connection)).toBe('SignedIn');
+		expect(localStorage.getItem(KEY_ACCOUNT)).toBeNull();
+	});
+
+	it('stores the account when it says doNotStoreLocally: false, though the connect said not to store', async () => {
+		const connection = createSignInConnection();
+		await connectWallet(connection, {doNotStoreLocally: true});
+		const ensuring = connection.ensureConnected('SignedIn', undefined, {
+			requestSignatureRightAway: true,
+			doNotStoreLocally: false,
+		});
+		await vi.advanceTimersByTimeAsync(100);
+		await ensuring;
+		expect(localStorage.getItem(KEY_ACCOUNT)).not.toBeNull();
+	});
+});
