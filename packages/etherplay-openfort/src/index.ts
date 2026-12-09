@@ -153,6 +153,13 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 					await openfortInstance.auth.logout();
 				}
 			} catch (err) {
+				// Signed out, so that trying again asks for a code rather than repeating what just
+				// failed (finishing a stored session's sign-in, or signing out another account).
+				try {
+					await openfortInstance.auth.logout();
+				} catch (logoutError) {
+					console.warn(`could not clear the stored session`, logoutError);
+				}
 				emailSignInFailed(`Could not start the sign-in. Please try again.`, err);
 				return;
 			}

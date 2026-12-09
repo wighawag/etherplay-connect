@@ -560,7 +560,7 @@
 		padding: 1rem;
 		position: absolute;
 		width: 100%;
-		opacity: 0.9;
+		/* Opaque: at 0.9 its white text fell below 4.5:1 over the page (test/contrast.test.ts). */
 		display: flex;
 		justify-content: space-between;
 

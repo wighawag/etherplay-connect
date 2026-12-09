@@ -23,7 +23,15 @@ const NAMED: Record<string, string> = {white: '#ffffff', black: '#000000'};
 
 type Scheme = 'light' | 'dark';
 type Colours = {color?: string; background?: string};
-type Entry = {selector: string; light: Colours; dark: Colours; inheritedBackground: {light?: string; dark?: string}};
+type Entry = {
+	selector: string;
+	light: Colours;
+	dark: Colours;
+	inheritedBackground: {light?: string; dark?: string};
+	// `opacity` of the rule and the rules it is nested in: the text and the background are both drawn
+	// through it, over the page.
+	opacity: number;
+};
 
 function hex(value: string | undefined): string | undefined {
 	if (!value) return undefined;
@@ -40,6 +48,17 @@ function luminance(colour: string): number {
 		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 	});
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function mix(colour: string, under: string, alpha: number): string {
+	const channel = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16);
+	return (
+		'#' +
+		[1, 3, 5]
+			.map((i) => Math.round(alpha * channel(colour, i) + (1 - alpha) * channel(under, i)))
+			.map((v) => v.toString(16).padStart(2, '0'))
+			.join('')
+	);
 }
 
 function contrast(a: string, b: string): number {
@@ -66,11 +85,13 @@ function entriesOf(file: string): Entry[] {
 		scheme: Scheme,
 		parentSelector: string,
 		inheritedBackground: Entry['inheritedBackground'],
+		inheritedOpacity: number,
 	) {
 		for (const node of nodes) {
 			if (node.type === 'Atrule') {
 				const dark = node.name === 'media' && /prefers-color-scheme:\s*dark/.test(node.prelude);
-				if (node.block) walk(node.block.children, dark ? 'dark' : scheme, parentSelector, inheritedBackground);
+				if (node.block)
+					walk(node.block.children, dark ? 'dark' : scheme, parentSelector, inheritedBackground, inheritedOpacity);
 			} else if (node.type === 'Rule') {
 				// A selector list (`.small, .permissions`) sets the same colours on each of its selectors.
 				const list = source
@@ -81,23 +102,36 @@ function entriesOf(file: string): Entry[] {
 				const nested = node.block.children.filter((child: any) => child.type !== 'Declaration');
 				for (const own of list) {
 					const selector = parentSelector ? `${parentSelector} ${own}` : own;
-					const entry: Entry = bySelector.get(selector) ?? {selector, light: {}, dark: {}, inheritedBackground};
+					const entry: Entry = bySelector.get(selector) ?? {
+						selector,
+						light: {},
+						dark: {},
+						inheritedBackground,
+						opacity: inheritedOpacity,
+					};
 					bySelector.set(selector, entry);
 					for (const declaration of declarations) {
 						if (declaration.property === 'color') entry[scheme].color = declaration.value;
 						if (declaration.property === 'background-color' || declaration.property === 'background') {
 							entry[scheme].background = declaration.value;
 						}
+						if (declaration.property === 'opacity') entry.opacity = inheritedOpacity * Number(declaration.value);
 					}
-					walk(nested, scheme, selector, {
-						light: entry.light.background ?? inheritedBackground.light,
-						dark: entry.dark.background ?? entry.light.background ?? inheritedBackground.dark,
-					});
+					walk(
+						nested,
+						scheme,
+						selector,
+						{
+							light: entry.light.background ?? inheritedBackground.light,
+							dark: entry.dark.background ?? entry.light.background ?? inheritedBackground.dark,
+						},
+						entry.opacity,
+					);
 				}
 			}
 		}
 	}
-	walk(css.children, 'light', '', {});
+	walk(css.children, 'light', '', {}, 1);
 	return [...bySelector.values()];
 }
 
@@ -112,6 +146,7 @@ describe('the login host is readable in both colour schemes', () => {
 		const name = relative(ROOT, file);
 		for (const entry of entriesOf(file)) {
 			if (!entry.light.color && !entry.dark.color) continue;
+			// Placeholders are hint text, which WCAG does not hold to 4.5:1; not checked.
 			if (entry.selector.includes('::placeholder')) continue;
 			for (const scheme of ['light', 'dark'] as const) {
 				it(`${name}: \`${entry.selector}\` in ${scheme} mode`, () => {
@@ -121,11 +156,13 @@ describe('the login host is readable in both colour schemes', () => {
 							? (entry.dark.background ?? entry.light.background ?? entry.inheritedBackground.dark ?? PAGE.dark)
 							: (entry.light.background ?? entry.inheritedBackground.light ?? PAGE.light),
 					);
-					// A colour this test cannot read (a variable, `inherit`) is not checked; say so rather than pass quietly.
+					// A colour this test cannot read (a variable, `inherit`) fails, rather than passing unchecked.
 					expect(text, `unreadable colour in ${entry.selector}`).toBeDefined();
 					expect(background, `unreadable background in ${entry.selector}`).toBeDefined();
-					const ratio = contrast(text!, background!);
-					expect(ratio, `${text} on ${background} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+					const drawnText = mix(text!, PAGE[scheme], entry.opacity);
+					const drawnBackground = mix(background!, PAGE[scheme], entry.opacity);
+					const ratio = contrast(drawnText, drawnBackground);
+					expect(ratio, `${drawnText} on ${drawnBackground} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
 				});
 			}
 		}

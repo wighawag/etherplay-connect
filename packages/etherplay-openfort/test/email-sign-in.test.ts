@@ -89,6 +89,7 @@ describe('email sign-in, before the code is sent', () => {
 		await p.init();
 		await p.connect(mechanism);
 
+		expect(get(p).step).toBe('EmailToProvide');
 		expect(get(p).error?.message).toMatch(/could not send/i);
 	});
 
@@ -100,6 +101,19 @@ describe('email sign-in, before the code is sent', () => {
 		await p.init();
 		await p.connect(mechanism);
 
+		expect(get(p).step).toBe('EmailToProvide');
 		expect(get(p).error?.message).toBeTruthy();
+	});
+
+	it('signs out when finishing a stored session fails, so trying again sends a code', async () => {
+		// Signed in as this very email, but finishing the sign-in fails (the SDK's wallet setup).
+		sdk.userGet.mockResolvedValue({id: 'pla_same', email: mechanism.email});
+		const p = provider();
+		await p.init();
+		await p.connect(mechanism);
+
+		expect(get(p).step).toBe('EmailToProvide');
+		expect(get(p).error?.message).toBeTruthy();
+		expect(sdk.logout).toHaveBeenCalled();
 	});
 });
