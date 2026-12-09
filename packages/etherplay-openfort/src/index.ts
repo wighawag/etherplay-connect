@@ -63,6 +63,12 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 	// place a provider could quietly answer the question differently. A gate that only some doors
 	// have is not a gate.
 
+	// ANY failure here means "no session this sign-in can use", not only a SessionError. A stale
+	// session makes the SDK's `validateCredentials` (1.x) throw a TypeError on the expired session's
+	// null body; the SDK clears the session and rethrows. Rethrowing it here stopped the email
+	// sign-in before the code was sent, with a spinner and nothing said (measured on the live host,
+	// 2026-12-09), and the next attempt worked because the session was gone by then. Signing in
+	// afresh is always safe: the code proves the email again.
 	async function tryGetCurrentUser() {
 		if (!openfortInstance) return null;
 		try {
@@ -72,8 +78,25 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 				console.log(`SessionError`, error);
 				return null;
 			}
-			throw error;
+			console.warn(`the stored session could not be used, signing in afresh`, error);
+			try {
+				await openfortInstance.auth.logout();
+			} catch (logoutError) {
+				console.warn(`could not clear the stored session`, logoutError);
+			}
+			return null;
 		}
+	}
+
+	// Back to the email form with the reason in the banner, so the user can try again. Neither a
+	// spinner that never ends nor a "code on its way" screen for a code that never left.
+	function emailSignInFailed(message: string, cause: unknown) {
+		console.error(message, cause);
+		store.set({
+			step: 'EmailToProvide',
+			mechanism: {type: 'email', mode: 'otp', email: undefined},
+			error: {message, cause},
+		});
 	}
 
 	async function completeLogin(
@@ -119,18 +142,27 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 				return;
 			}
 
-			const currentUser = await tryGetCurrentUser();
-			if (currentUser && currentUser.email === mechanism.email) {
-				await completeLogin(mechanism as EmailMechanism<string>, currentUser);
+			try {
+				const currentUser = await tryGetCurrentUser();
+				if (currentUser && currentUser.email === mechanism.email) {
+					await completeLogin(mechanism as EmailMechanism<string>, currentUser);
+					return;
+				}
+
+				if (currentUser) {
+					await openfortInstance.auth.logout();
+				}
+			} catch (err) {
+				emailSignInFailed(`Could not start the sign-in. Please try again.`, err);
 				return;
 			}
 
-			if (currentUser) {
-				await openfortInstance.auth.logout();
-			}
-
 			store.set({step: 'WaitingForOTP', mechanism: mechanism as EmailMechanism<string>});
-			await openfortInstance.auth.requestEmailOtp({email: mechanism.email});
+			try {
+				await openfortInstance.auth.requestEmailOtp({email: mechanism.email});
+			} catch (err) {
+				emailSignInFailed(`Could not send a code to ${mechanism.email}. Please try again.`, err);
+			}
 		} else if (mechanism.type === 'oauth') {
 			if (!redirection) {
 				throw new Error(`no redirection data provided`);
