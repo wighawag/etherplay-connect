@@ -16,6 +16,7 @@ const sdk = vi.hoisted(() => ({
 	userGet: vi.fn(),
 	logout: vi.fn(),
 	requestEmailOtp: vi.fn(),
+	getEmbeddedState: vi.fn(),
 }));
 
 vi.mock('@openfort/openfort-js', () => {
@@ -23,6 +24,7 @@ vi.mock('@openfort/openfort-js', () => {
 	class Openfort {
 		user = {get: sdk.userGet};
 		auth = {logout: sdk.logout, requestEmailOtp: sdk.requestEmailOtp};
+		embeddedWallet = {getEmbeddedState: sdk.getEmbeddedState};
 		async waitForInitialization() {}
 	}
 	return {
@@ -58,6 +60,7 @@ describe('email sign-in, before the code is sent', () => {
 		sdk.userGet.mockReset();
 		sdk.logout.mockReset().mockResolvedValue(undefined);
 		sdk.requestEmailOtp.mockReset().mockResolvedValue(undefined);
+		sdk.getEmbeddedState.mockReset();
 	});
 
 	it('sends the code when there is no session', async () => {
@@ -108,12 +111,20 @@ describe('email sign-in, before the code is sent', () => {
 	it('signs out when finishing a stored session fails, so trying again sends a code', async () => {
 		// Signed in as this very email, but finishing the sign-in fails (the SDK's wallet setup).
 		sdk.userGet.mockResolvedValue({id: 'pla_same', email: mechanism.email});
+		sdk.getEmbeddedState.mockRejectedValue(new Error('wallet setup failed'));
+		sdk.logout.mockImplementation(async () => {
+			sdk.userGet.mockRejectedValue(new SessionError('signed out'));
+		});
 		const p = provider();
 		await p.init();
 		await p.connect(mechanism);
 
 		expect(get(p).step).toBe('EmailToProvide');
 		expect(get(p).error?.message).toBeTruthy();
-		expect(sdk.logout).toHaveBeenCalled();
+		expect(sdk.requestEmailOtp).not.toHaveBeenCalled();
+
+		await p.connect(mechanism);
+		expect(get(p).step).toBe('WaitingForOTP');
+		expect(sdk.requestEmailOtp).toHaveBeenCalledWith({email: mechanism.email});
 	});
 });

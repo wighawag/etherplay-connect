@@ -22,15 +22,15 @@ const PAGE = {light: '#ffffff', dark: '#13171f'};
 const NAMED: Record<string, string> = {white: '#ffffff', black: '#000000'};
 
 type Scheme = 'light' | 'dark';
-type Colours = {color?: string; background?: string};
+type Colours = {color?: string; background?: string; opacity?: number};
 type Entry = {
 	selector: string;
 	light: Colours;
 	dark: Colours;
 	inheritedBackground: {light?: string; dark?: string};
-	// `opacity` of the rule and the rules it is nested in: the text and the background are both drawn
+	// `opacity` of the rules this one is nested in: the text and the background are both drawn
 	// through it, over the page.
-	opacity: number;
+	inheritedOpacity: {light: number; dark: number};
 };
 
 function hex(value: string | undefined): string | undefined {
@@ -85,7 +85,7 @@ function entriesOf(file: string): Entry[] {
 		scheme: Scheme,
 		parentSelector: string,
 		inheritedBackground: Entry['inheritedBackground'],
-		inheritedOpacity: number,
+		inheritedOpacity: Entry['inheritedOpacity'],
 	) {
 		for (const node of nodes) {
 			if (node.type === 'Atrule') {
@@ -107,7 +107,7 @@ function entriesOf(file: string): Entry[] {
 						light: {},
 						dark: {},
 						inheritedBackground,
-						opacity: inheritedOpacity,
+						inheritedOpacity,
 					};
 					bySelector.set(selector, entry);
 					for (const declaration of declarations) {
@@ -115,7 +115,7 @@ function entriesOf(file: string): Entry[] {
 						if (declaration.property === 'background-color' || declaration.property === 'background') {
 							entry[scheme].background = declaration.value;
 						}
-						if (declaration.property === 'opacity') entry.opacity = inheritedOpacity * Number(declaration.value);
+						if (declaration.property === 'opacity') entry[scheme].opacity = Number(declaration.value);
 					}
 					walk(
 						nested,
@@ -125,13 +125,16 @@ function entriesOf(file: string): Entry[] {
 							light: entry.light.background ?? inheritedBackground.light,
 							dark: entry.dark.background ?? entry.light.background ?? inheritedBackground.dark,
 						},
-						entry.opacity,
+						{
+							light: inheritedOpacity.light * (entry.light.opacity ?? 1),
+							dark: inheritedOpacity.dark * (entry.dark.opacity ?? entry.light.opacity ?? 1),
+						},
 					);
 				}
 			}
 		}
 	}
-	walk(css.children, 'light', '', {}, 1);
+	walk(css.children, 'light', '', {}, {light: 1, dark: 1});
 	return [...bySelector.values()];
 }
 
@@ -159,8 +162,18 @@ describe('the login host is readable in both colour schemes', () => {
 					// A colour this test cannot read (a variable, `inherit`) fails, rather than passing unchecked.
 					expect(text, `unreadable colour in ${entry.selector}`).toBeDefined();
 					expect(background, `unreadable background in ${entry.selector}`).toBeDefined();
-					const drawnText = mix(text!, PAGE[scheme], entry.opacity);
-					const drawnBackground = mix(background!, PAGE[scheme], entry.opacity);
+					const own = scheme === 'dark' ? (entry.dark.opacity ?? entry.light.opacity) : entry.light.opacity;
+					const ownBackground =
+						scheme === 'dark' ? (entry.dark.background ?? entry.light.background) : entry.light.background;
+					// Opacity on a rule drawn over a parent's background mixes the text with THAT background,
+					// which this model does not do; fail rather than compute a wrong ratio.
+					expect(
+						own === undefined || own >= 1 || ownBackground !== undefined,
+						`${entry.selector} sets opacity over a background it does not set itself, which this test does not model`,
+					).toBe(true);
+					const opacity = entry.inheritedOpacity[scheme] * (own ?? 1);
+					const drawnText = mix(text!, PAGE[scheme], opacity);
+					const drawnBackground = mix(background!, PAGE[scheme], opacity);
 					const ratio = contrast(drawnText, drawnBackground);
 					expect(ratio, `${drawnText} on ${drawnBackground} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
 				});
