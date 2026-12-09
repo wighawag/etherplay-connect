@@ -540,6 +540,12 @@
 		font-weight: 400;
 	}
 
+	@media (prefers-color-scheme: dark) {
+		p {
+			color: #c2c7d0;
+		}
+	}
+
 	.root {
 		width: 100%;
 		height: 100%;

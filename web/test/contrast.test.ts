@@ -1,0 +1,133 @@
+import {describe, it, expect} from 'vitest';
+import {readFileSync, readdirSync, statSync} from 'node:fs';
+import {join, relative} from 'node:path';
+import {parse} from 'svelte/compiler';
+
+/**
+ * Every text colour the login host sets is readable in BOTH colour schemes.
+ *
+ * The consent page shipped with `p {color: #222222}` and no dark-mode rule, so on a phone in dark
+ * mode "<origin> is asking for:" was dark grey on the page's near-black (demo-fixes DF5,
+ * 2026-12-08). Each component scopes its own styles, so a component that forgets the dark rule
+ * gets no help from the others. This reads each component's CSS with Svelte's own parser and
+ * checks WCAG AA (4.5:1) for every rule that sets `color`, against the rule's own background when
+ * it sets one (a button, a banner), and against the page's otherwise.
+ */
+
+const ROOT = join(__dirname, '..', 'login', 'src');
+
+// The page's backgrounds, from `login/src/app.css` (checked below, so they cannot drift apart).
+const PAGE = {light: '#ffffff', dark: '#13171f'};
+
+const NAMED: Record<string, string> = {white: '#ffffff', black: '#000000'};
+
+type Scheme = 'light' | 'dark';
+type Colours = {color?: string; background?: string};
+type Entry = {selector: string; light: Colours; dark: Colours; inheritedBackground: {light?: string; dark?: string}};
+
+function hex(value: string | undefined): string | undefined {
+	if (!value) return undefined;
+	const v = value.trim().toLowerCase();
+	if (NAMED[v]) return NAMED[v];
+	if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+	if (/^#[0-9a-f]{6}$/.test(v)) return v;
+	return undefined;
+}
+
+function luminance(colour: string): number {
+	const [r, g, b] = [1, 3, 5].map((i) => {
+		const c = parseInt(colour.slice(i, i + 2), 16) / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+	const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return (hi + 0.05) / (lo + 0.05);
+}
+
+function components(dir: string): string[] {
+	return readdirSync(dir).flatMap((name) => {
+		const path = join(dir, name);
+		if (statSync(path).isDirectory()) return components(path);
+		return name.endsWith('.svelte') ? [path] : [];
+	});
+}
+
+function entriesOf(file: string): Entry[] {
+	const source = readFileSync(file, 'utf8');
+	const css = parse(source, {modern: true}).css;
+	if (!css) return [];
+	const bySelector = new Map<string, Entry>();
+
+	function walk(
+		nodes: any[],
+		scheme: Scheme,
+		parentSelector: string,
+		inheritedBackground: Entry['inheritedBackground'],
+	) {
+		for (const node of nodes) {
+			if (node.type === 'Atrule') {
+				const dark = node.name === 'media' && /prefers-color-scheme:\s*dark/.test(node.prelude);
+				if (node.block) walk(node.block.children, dark ? 'dark' : scheme, parentSelector, inheritedBackground);
+			} else if (node.type === 'Rule') {
+				// A selector list (`.small, .permissions`) sets the same colours on each of its selectors.
+				const list = source
+					.slice(node.prelude.start, node.prelude.end)
+					.split(',')
+					.map((s) => s.trim());
+				const declarations = node.block.children.filter((child: any) => child.type === 'Declaration');
+				const nested = node.block.children.filter((child: any) => child.type !== 'Declaration');
+				for (const own of list) {
+					const selector = parentSelector ? `${parentSelector} ${own}` : own;
+					const entry: Entry = bySelector.get(selector) ?? {selector, light: {}, dark: {}, inheritedBackground};
+					bySelector.set(selector, entry);
+					for (const declaration of declarations) {
+						if (declaration.property === 'color') entry[scheme].color = declaration.value;
+						if (declaration.property === 'background-color' || declaration.property === 'background') {
+							entry[scheme].background = declaration.value;
+						}
+					}
+					walk(nested, scheme, selector, {
+						light: entry.light.background ?? inheritedBackground.light,
+						dark: entry.dark.background ?? entry.light.background ?? inheritedBackground.dark,
+					});
+				}
+			}
+		}
+	}
+	walk(css.children, 'light', '', {});
+	return [...bySelector.values()];
+}
+
+describe('the login host is readable in both colour schemes', () => {
+	it('draws on the backgrounds this test assumes', () => {
+		const app = readFileSync(join(ROOT, 'app.css'), 'utf8');
+		expect(app).toMatch(/body\s*{[^}]*background-color:\s*white/);
+		expect(app).toMatch(/prefers-color-scheme:\s*dark\)\s*{\s*body\s*{[^}]*background-color:\s*#13171f/);
+	});
+
+	for (const file of components(ROOT)) {
+		const name = relative(ROOT, file);
+		for (const entry of entriesOf(file)) {
+			if (!entry.light.color && !entry.dark.color) continue;
+			if (entry.selector.includes('::placeholder')) continue;
+			for (const scheme of ['light', 'dark'] as const) {
+				it(`${name}: \`${entry.selector}\` in ${scheme} mode`, () => {
+					const text = hex(scheme === 'dark' ? (entry.dark.color ?? entry.light.color) : entry.light.color);
+					const background = hex(
+						scheme === 'dark'
+							? (entry.dark.background ?? entry.light.background ?? entry.inheritedBackground.dark ?? PAGE.dark)
+							: (entry.light.background ?? entry.inheritedBackground.light ?? PAGE.light),
+					);
+					// A colour this test cannot read (a variable, `inherit`) is not checked; say so rather than pass quietly.
+					expect(text, `unreadable colour in ${entry.selector}`).toBeDefined();
+					expect(background, `unreadable background in ${entry.selector}`).toBeDefined();
+					const ratio = contrast(text!, background!);
+					expect(ratio, `${text} on ${background} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+				});
+			}
+		}
+	}
+});

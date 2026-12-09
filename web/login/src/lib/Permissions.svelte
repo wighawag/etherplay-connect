@@ -216,6 +216,21 @@
 		color: #555555;
 	}
 
+	/*
+	 * The dark scheme's colours, as Email and Mnemonic have them. Without these the consent text was
+	 * dark grey on the page's near-black (test/contrast.test.ts).
+	 */
+	@media (prefers-color-scheme: dark) {
+		p {
+			color: #c2c7d0;
+		}
+
+		.small,
+		.permissions {
+			color: #9aa3b2;
+		}
+	}
+
 	code {
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 0.95em;
