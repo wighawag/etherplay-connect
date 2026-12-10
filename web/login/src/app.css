@@ -1,12 +1,14 @@
+@import 'tailwindcss';
+
+@import 'tw-animate-css';
+
 /* Self-hosted, deliberately: this page is a sign-in popup, so a request to a
  * third-party font CDN would announce every sign-in to that CDN and put a
  * blocking cross-origin fetch in front of the one thing this page exists to do.
  * The file lives in web/public/fonts, beside its OFL licence.
  *
- * The .logo rules asked for Audiowide long before anything loaded it, so it had
- * been silently falling back to the default sans. Keep this @font-face and the
- * `--font-display` stack in agreement: naming a family nothing serves fails
- * without any error. */
+ * Keep this @font-face and the `--font-display` stack in agreement: naming a
+ * family nothing serves fails without any error. */
 @font-face {
 	font-family: 'Audiowide';
 	font-style: normal;
@@ -18,37 +20,98 @@
 		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* The popup follows the OS, it has no theme switch of its own: `dark:` is the
+ * media query, not a `.dark` class (which is what the shadcn template uses,
+ * because that app lets the user choose). */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* shadcn-svelte tokens (neutral base, as in template-svelte-shadcn), with the
+ * brand from branding/README.md layered on: accent #3b82f6 as primary/ring,
+ * plate #13171f as the dark background. This is the one place a reskin should
+ * have to touch. */
 :root {
-	--font-display: 'Audiowide', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+	--radius: 0.625rem;
+	--background: oklch(1 0 0);
+	--foreground: oklch(0.145 0 0);
+	--card: oklch(1 0 0);
+	--card-foreground: oklch(0.145 0 0);
+	--popover: oklch(1 0 0);
+	--popover-foreground: oklch(0.145 0 0);
+	--primary: #3b82f6;
+	--primary-foreground: oklch(0.985 0 0);
+	--secondary: oklch(0.97 0 0);
+	--secondary-foreground: oklch(0.205 0 0);
+	--muted: oklch(0.97 0 0);
+	--muted-foreground: oklch(0.556 0 0);
+	--accent: oklch(0.97 0 0);
+	--accent-foreground: oklch(0.205 0 0);
+	--destructive: oklch(0.577 0.245 27.325);
+	--border: oklch(0.922 0 0);
+	--input: oklch(0.922 0 0);
+	--ring: #3b82f6;
+	--brand-ink: #13171f;
 }
 
-html,
-body {
-	width: 100%;
-	height: 100%;
-	margin: 0;
-	padding: 0;
-}
-
-* {
-	box-sizing: border-box;
-	padding: 0;
-	margin: 0;
-}
-
-img {
-	max-width: 100%;
-	height: auto;
-	border-style: none;
-}
-
-body {
-	background-color: white;
-	color: #13171f;
-}
 @media (prefers-color-scheme: dark) {
+	:root {
+		--background: #13171f;
+		--foreground: #f4f6fb;
+		--card: #1a1f29;
+		--card-foreground: #f4f6fb;
+		--popover: #1a1f29;
+		--popover-foreground: #f4f6fb;
+		--primary: #3b82f6;
+		--primary-foreground: #f4f6fb;
+		--secondary: #252b37;
+		--secondary-foreground: #f4f6fb;
+		--muted: #252b37;
+		--muted-foreground: #8e97a8;
+		--accent: #252b37;
+		--accent-foreground: #f4f6fb;
+		--destructive: oklch(0.704 0.191 22.216);
+		--border: oklch(1 0 0 / 10%);
+		--input: oklch(1 0 0 / 15%);
+		--ring: #3b82f6;
+		--brand-ink: #f4f6fb;
+	}
+}
+
+@theme inline {
+	--font-display: 'Audiowide', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-brand-ink: var(--brand-ink);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	html,
 	body {
-		background-color: #13171f;
-		color: white;
+		@apply h-full;
+	}
+	body {
+		@apply bg-background text-foreground antialiased;
 	}
 }
