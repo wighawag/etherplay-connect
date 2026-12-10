@@ -14,7 +14,12 @@
 		"allowJs": true,
 		"checkJs": true,
 		"isolatedModules": true,
-		"moduleDetection": "force"
+		"moduleDetection": "force",
+		"baseUrl": ".",
+		"paths": {
+			"$lib": ["./login/src/lib"],
+			"$lib/*": ["./login/src/lib/*"]
+		}
 	},
 	// The sources live in `login/`, which is where the popup that makes the security decisions is.
 	// Pointing this at a `src/` that does not exist made `pnpm check` fail with "No inputs were found"

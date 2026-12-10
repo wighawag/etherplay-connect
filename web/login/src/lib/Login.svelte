@@ -1,4 +1,7 @@
 <script lang="ts">
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import * as Alert from '$lib/shadcn/ui/alert/index.js';
+	import Screen from './ui/Screen.svelte';
 	import {onMount} from 'svelte';
 	import OAuth from './mechanism/OAuth.svelte';
 	import Email from './mechanism/Email.svelte';
@@ -30,7 +33,6 @@
 		PermissionRequest,
 	} from '@etherplay/connect-core';
 	import type {AccountGenerator} from '@etherplay/wallet-connector';
-	import Permissions from './Permissions.svelte';
 	import type {ApprovalUI} from './approval';
 	import {
 		allowlistFor,
@@ -474,24 +476,31 @@
 	}
 </script>
 
-<div class="root">
+<div class="relative min-h-dvh w-full">
 	<!-- TODO -->
 	<!-- {#if $authProvider?.error && !$authProvider.error.delay} -->
 	{#if $authProvider.error}
-		<div class="banner">
-			<p>{$authProvider.error.message}</p>
-			<!-- {#if !$authProvider.error.timeout}
-				<button onclick={() => acknowledgeError()} id="error-acknowledge">ok</button>
-			{/if} -->
+		<!--
+			Laid OVER the screen rather than pushing it down: an error arrives while the keyboard may be
+			up (a rejected code), and moving the input under the keyboard is what the layout avoids.
+		-->
+		<div class="fixed inset-x-0 top-0 z-50 mx-auto w-full max-w-sm p-3">
+			<Alert.Root variant="destructive" class="shadow-lg">
+				<TriangleAlertIcon />
+				<Alert.Description>{$authProvider.error.message}</Alert.Description>
+				<!-- {#if !$authProvider.error.timeout}
+					<button onclick={() => acknowledgeError()} id="error-acknowledge">ok</button>
+				{/if} -->
+			</Alert.Root>
 		</div>
 	{/if}
 	{#if $authProvider.step === 'Initialised' || $authProvider.step === 'Initialising' || $authProvider.step === 'Idle'}
 		<Loading />
 	{:else if $authProvider.step === 'MechanismToChoose'}
 		<!-- TODO? -->
-		<main>
-			<p>Not Supported</p>
-		</main>
+		<Screen center>
+			<p class="text-center text-muted-foreground">Not Supported</p>
+		</Screen>
 	{:else if $authProvider.mechanism.type == 'email'}
 		<Email
 			{authProvider}
@@ -517,57 +526,8 @@
 			{cancel}
 		/>
 	{:else}
-		<main>
-			<p>{$authProvider.step}</p>
-		</main>
+		<Screen center>
+			<p class="text-center text-muted-foreground">{$authProvider.step}</p>
+		</Screen>
 	{/if}
 </div>
-
-<style>
-	main {
-		padding: 16px;
-		display: flex;
-		flex-direction: column;
-		justify-content: space-between;
-		min-height: 100vh;
-		max-width: 510px;
-	}
-
-	p {
-		color: #222222;
-		font-size: 1.5rem;
-		margin-block: 1rem;
-		font-weight: 400;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		p {
-			color: #c2c7d0;
-		}
-	}
-
-	.root {
-		width: 100%;
-		height: 100%;
-		line-height: 1.5;
-		font-family: system-ui, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, Helvetica, Arial, 'Helvetica Neue',
-			sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-		display: flex;
-		justify-content: center;
-	}
-
-	.banner {
-		padding: 1rem;
-		position: absolute;
-		width: 100%;
-		/* Opaque: at 0.9 its white text fell below 4.5:1 over the page (test/contrast.test.ts). */
-		display: flex;
-		justify-content: space-between;
-
-		background-color: #d93526;
-		> p {
-			color: white;
-			font-size: 1rem;
-		}
-	}
-</style>

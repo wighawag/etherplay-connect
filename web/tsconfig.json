@@ -1,5 +1,13 @@
 {
   "files": [],
+  // Only read by the shadcn-svelte CLI, which resolves `$lib` from this file; tsconfig.app.json
+  // carries the same mapping for the actual type check.
+  "compilerOptions": {
+    "paths": {
+      "$lib": ["./login/src/lib"],
+      "$lib/*": ["./login/src/lib/*"]
+    }
+  },
   "references": [
     { "path": "./tsconfig.app.json" },
     { "path": "./tsconfig.node.json" }

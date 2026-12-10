@@ -1,12 +1,22 @@
 <script lang="ts">
+	import ClipboardPasteIcon from '@lucide/svelte/icons/clipboard-paste';
 	import {onMount} from 'svelte';
-	import {anyEvent, getOtpText, isAllInputFilled, toggleFilledClass} from '../../utils';
+	import * as InputOTP from '$lib/shadcn/ui/input-otp/index.js';
+	import {Button} from '$lib/shadcn/ui/button/index.js';
+
+	/**
+	 * The code entry. bits-ui's PinInput is ONE real `<input>` (autocomplete="one-time-code",
+	 * inputmode="numeric") under six painted cells, so the platform's own paste, autofill and
+	 * "code from Mail/Messages" suggestion all land in it whole, rather than one character per box.
+	 *
+	 * Most people copy the code from the email and paste it, so that path gets two affordances: the
+	 * field is focused on arrival (Ctrl/Cmd+V or a long-press works at once), and a Paste button
+	 * reads the clipboard directly where the browser allows it.
+	 */
 
 	export function clear() {
-		otpInputs.forEach((input) => {
-			input.value = '';
-			toggleFilledClass(input);
-		});
+		value = '';
+		inputRef?.focus();
 	}
 
 	interface Props {
@@ -17,183 +27,87 @@
 
 	const {onAcknowledge, onCodeUpdated, numCharacters = 6}: Props = $props();
 
-	let otpForm: HTMLFormElement;
-	let otpInputs: HTMLInputElement[] = [];
-	let allFilled: boolean = false; // used to retain the class (svelte)
+	let value = $state('');
+	let inputRef: HTMLInputElement | null = $state(null);
+	let canReadClipboard = $state(false);
 
-	function onPaste(event: Event) {
-		event.preventDefault();
-		const text = (event as any).clipboardData?.getData('text');
-		const numerals = text.replace(/\D/g, '');
-
-		const currentIndex = Number((event.target as any).dataset.index);
-
-		onAcknowledge();
-
-		let startIndex = otpInputs.findIndex((input, index) => index < currentIndex && !input.value);
-		startIndex = startIndex === -1 ? currentIndex : startIndex;
-		otpInputs.forEach((item, index) => {
-			if (index >= startIndex && numerals[index - startIndex]) {
-				item.focus();
-				const value = numerals[index - startIndex] || '';
-				item.value = value;
-				toggleFilledClass(item);
-				if (isAllInputFilled(otpInputs)) {
-					onCodeUpdated(getOtpText(otpInputs));
-				}
-			}
-		});
+	// Codes arrive formatted as "123 456" or "123-456" as often as not; keep the digits. MORE digits
+	// than a code has means the clipboard holds something else (a whole email, a phone number), and
+	// guessing which six is a wasted attempt, so that pastes nothing.
+	function digitsOnly(text: string): string {
+		const digits = text.replace(/\D/g, '');
+		return digits.length > numCharacters ? '' : digits;
 	}
 
-	const controlKeys = [
-		'Backspace',
-		'Tab',
-		'Enter',
-		'Shift',
-		'Control',
-		'Alt',
-		'CapsLock',
-		'Escape',
-		' ', // Note: ' ' is the Spacebar
-		'PageUp',
-		'PageDown',
-		'End',
-		'Home',
-		'ArrowLeft',
-		'ArrowUp',
-		'ArrowRight',
-		'ArrowDown',
-		'Delete',
-		'Insert',
-	];
+	function onValueChange(next: string) {
+		if (next) {
+			onAcknowledge();
+		}
+	}
 
-	function onKeyDown(event: KeyboardEvent) {
-		console.log('keydown');
-		const input = event.target as HTMLInputElement;
-		if (event.key === 'Backspace') {
-			event.preventDefault();
-			console.log('keydown backspace');
-			input.value = '';
-			// console.log(input.value);
-			toggleFilledClass(input);
-			if (input.previousElementSibling) {
-				if ('focus' in input.previousElementSibling && input.previousElementSibling.focus) {
-					(input.previousElementSibling as any).focus();
-				}
+	function onComplete(code: string) {
+		onCodeUpdated(code);
+	}
+
+	async function pasteFromClipboard() {
+		try {
+			const code = digitsOnly(await navigator.clipboard.readText());
+			if (!code) {
+				inputRef?.focus();
+				return;
 			}
-		} else {
-			if (event.key >= '0' && event.key <= '9') {
-				if (input.value && input.nextElementSibling) {
-					if ('focus' in input.nextElementSibling && input.nextElementSibling.focus) {
-						(input.nextElementSibling as any).focus();
-					}
+			// Setting a full code fires bits-ui's onComplete, which submits it, EXCEPT when the field
+			// was already full (it fires on the transition to full). Submit by hand only then, so one
+			// paste is one submission without relying on the caller's debounce.
+			const wasFull = value.length === numCharacters;
+			value = code;
+			onAcknowledge();
+			if (code.length === numCharacters) {
+				if (wasFull) {
+					onCodeUpdated(code);
 				}
 			} else {
-				// if (!controlKeys.includes(event.key)) {
-				// 	console.log('keydown not a number');
-				// 	event.preventDefault();
-				// 	input.value = '';
-				// 	toggleFilledClass(input);
-				// }
+				inputRef?.focus();
 			}
-		}
-	}
-
-	function onChange(event: Event) {
-		const val = (event.target as any).value;
-
-		if (!val) {
-			event.preventDefault();
-			return;
-		}
-
-		if (val.trim().length > 1) {
-			(event as any).clipboardData = {
-				getData: () => val.trim(),
-			};
-			onPaste(event);
+		} catch {
+			// Refused or unsupported: the field is still there to paste into by hand.
+			inputRef?.focus();
 		}
 	}
 
 	onMount(() => {
-		otpInputs = Array.from(otpForm.querySelectorAll('input'));
+		canReadClipboard = typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
+		inputRef?.focus();
 	});
-
-	function onInput(event: Event) {
-		const target = event.target as HTMLInputElement;
-		const value = target.value;
-		if (value) {
-			onAcknowledge();
-		}
-		toggleFilledClass(target);
-		if (target.nextElementSibling) {
-			if ('focus' in target.nextElementSibling && target.nextElementSibling.focus) {
-				(target.nextElementSibling as any).focus();
-			}
-		}
-
-		if (isAllInputFilled(otpInputs)) {
-			onCodeUpdated(getOtpText(otpInputs));
-		}
-	}
 </script>
 
-<form class="otp-form" use:anyEvent={{event: 'input', callback: onInput}} bind:this={otpForm}>
-	{#each Array(numCharacters) as _, i}
-		<input
-			type="text"
-			class={`otp-input${allFilled ? ' filled' : ''}`}
-			data-index={i}
-			onchange={onChange}
-			onpaste={onPaste}
-			onkeydown={onKeyDown}
-			maxlength={numCharacters}
-		/>
-	{/each}
-</form>
-
-<style>
-	.otp-form {
-		width: 100%;
-		display: flex;
-		gap: 20px;
-		align-items: center;
-		justify-content: center;
-	}
-	.otp-form input {
-		background-color: #f4f4f4;
-		color: #121517;
-		outline: 2px solid rgb(66, 66, 66);
-		border: none;
-		font-size: 32px;
-		text-align: center;
-		padding: 10px;
-		width: 100%;
-		max-width: 70px;
-		height: 70px;
-		border-radius: 4px;
-	}
-	@media (prefers-color-scheme: dark) {
-		.otp-form input {
-			background-color: #121517;
-			color: white;
-			outline: 2px solid rgb(66, 66, 66);
-		}
-	}
-	.otp-form input:focus-visible {
-		outline: 4px solid royalblue;
-	}
-	@media (prefers-color-scheme: dark) {
-		.otp-form input:focus-visible {
-			outline: 2px solid royalblue;
-		}
-	}
-	.otp-form input.filled {
-		outline: 4px solid rgb(7, 192, 99);
-	}
-	@media (prefers-color-scheme: dark) {
-		.otp-form input.filled {
-			outline: 2px solid rgb(7, 192, 99);
-		}
-	}
-</style>
+<div class="flex flex-col items-stretch gap-3">
+	<InputOTP.Root
+		maxlength={numCharacters}
+		bind:value
+		bind:inputRef
+		{onValueChange}
+		{onComplete}
+		pattern={'^\\d+$'}
+		pasteTransformer={digitsOnly}
+		aria-label="One-time code"
+		class="w-full justify-center"
+	>
+		{#snippet children({cells})}
+			<InputOTP.Group class="w-full gap-2">
+				{#each cells as cell}
+					<InputOTP.Slot
+						{cell}
+						class="h-14 min-w-0 flex-1 rounded-lg border text-2xl font-semibold tabular-nums first:rounded-lg last:rounded-lg"
+					/>
+				{/each}
+			</InputOTP.Group>
+		{/snippet}
+	</InputOTP.Root>
+	{#if canReadClipboard}
+		<Button variant="ghost" onclick={pasteFromClipboard} class="self-center text-muted-foreground">
+			<ClipboardPasteIcon />
+			Paste code
+		</Button>
+	{/if}
+</div>

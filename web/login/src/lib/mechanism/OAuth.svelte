@@ -1,7 +1,11 @@
 <script lang="ts">
-	import type {AuthProvider} from '@etherplay/connect-core';
+	import type {AuthProvider, OauthMechanism} from '@etherplay/connect-core';
+	import {Button} from '$lib/shadcn/ui/button/index.js';
+	import {Spinner} from '$lib/shadcn/ui/spinner/index.js';
 	import type {ApprovalUI} from '../approval';
-	import Permissions from '../Permissions.svelte';
+	import AfterSignIn from '../ui/AfterSignIn.svelte';
+	import Screen from '../ui/Screen.svelte';
+	import {BIG} from '../ui/sizes';
 
 	let {
 		authProvider,
@@ -17,143 +21,70 @@
 		cancel: (error?: {message: string; cause?: any}) => void;
 	} = $props();
 
-	let popupRef: {contentWindow?: Window | null} | null = null;
-
-	let provider = $derived(
+	let provider: OauthMechanism['provider'] = $derived(
 		'mechanism' in $authProvider && $authProvider.mechanism.type === 'oauth'
 			? $authProvider.mechanism.provider
 			: ({id: 'auth0', connection: 'unknown'} as const), // TODO ?
 	);
+
+	let providerName = $derived(
+		provider.id === 'google'
+			? 'Google'
+			: provider.id === 'facebook'
+				? 'Facebook'
+				: 'connection' in provider && provider.connection === 'twitter'
+					? 'X'
+					: 'connection' in provider
+						? provider.connection
+						: provider.id,
+	);
 </script>
 
-{#snippet logo(provider: {id: string} & ({} | {connection: string}), animated: boolean)}
-	{#if provider?.id == 'google'}
-		<picture>
-			<img src="/google_logo.png" alt="Google Logo" class:animated />
-		</picture>
-	{:else if provider?.id == 'facebook'}
-		<picture>
-			<img src="/Facebook_Logo_Primary.png" alt="Facebook Logo" class:animated />
-			<!-- {:else if typeof provider === 'object' && provider.type === 'auth0'}
-		<img src="/github-mark.png" alt="Github Logo" class:animated /> -->
-		</picture>
-	{:else if 'connection' in provider && provider.connection === 'twitter'}
-		<picture>
-			<source srcset="/x-logo-white.png" media="(prefers-color-scheme: dark)" />
-			<img alt="X Logo" src="/x-logo-black.png" />
-		</picture>
-	{:else}
-		<div>
-			<p>{animated ? 'Please Wait....' : 'connection' in provider ? provider.connection : provider}</p>
-			<hr />
-		</div>
-	{/if}
-{/snippet}
-
-<main>
-	{#if $authProvider.step === 'Idle' || $authProvider.step === 'Initialising' || $authProvider.step === 'Initialised' || $authProvider.step === 'InitialisingMechanism' || $authProvider.step === 'MechanismToChoose' || $authProvider.step === 'MechanismChosen' || $authProvider.step === 'GeneratingAccount'}
-		{@render logo(provider, true)}
-	{:else if $authProvider.step === 'ConfirmOAuth'}
-		{@render logo(provider, false)}
-		<div class="wrapper" style="margin-top: 5rem">
-			<button onclick={() => authProvider.connect({type: 'oauth', provider, usePopup: true})} type="submit"
-				>continue</button
-			>
-		</div>
-	{:else if $authProvider.step === 'WaitingForOAuthResponse'}
-		{@render logo(provider, true)}
-	{:else if $authProvider.step === 'InitializingOAuthPopup'}
-		<!-- <div>
-			<p>Logging in, Please wait...</p>
-			<hr />
-		</div> -->
-		{@render logo(provider, true)}
-	{:else if $authProvider.step === 'SignedIn'}
-		<div class="wrapper">
-			<!--
-				Approval is enforced by WITHHOLDING THE RESULT: while anything is unsettled the
-				opener receives nothing, so this branch is not a courtesy screen, it is the gate.
-				One shared component, so the three mechanisms cannot describe the same decision
-				differently.
-			-->
-			{#if !approval.complete}
-				<Permissions {approval} {cancel} />
-			{:else if continueAfterLogin}
-				<p>You are logged in!</p>
-				<button onclick={continueAfterLogin} id="continue-submit" type="submit">continue</button>
-			{:else if goingToRedirect}
-				<!-- TODO timeout-->
-				<p>Please wait...</p>
+{#snippet logo(animated: boolean)}
+	<div class="flex flex-col items-center gap-5">
+		<div class="flex size-24 items-center justify-center rounded-3xl border bg-card p-5 shadow-sm">
+			{#if provider?.id == 'google'}
+				<img src="/google_logo.png" alt="Google Logo" class="size-full object-contain" class:animate-pulse={animated} />
+			{:else if provider?.id == 'facebook'}
+				<img
+					src="/Facebook_Logo_Primary.png"
+					alt="Facebook Logo"
+					class="size-full object-contain"
+					class:animate-pulse={animated}
+				/>
+			{:else if 'connection' in provider && provider.connection === 'twitter'}
+				<picture class="size-full">
+					<source srcset="/x-logo-white.png" media="(prefers-color-scheme: dark)" />
+					<img alt="X Logo" src="/x-logo-black.png" class="size-full object-contain" class:animate-pulse={animated} />
+				</picture>
 			{:else}
-				<p>Could not log you in, due to redirection failure</p>
-				<button onclick={() => cancel()}>Return</button>
+				<span class="text-center text-sm font-medium break-all">{providerName}</span>
 			{/if}
 		</div>
-	{/if}
-</main>
+		{#if animated}
+			<div class="flex items-center gap-2 text-sm text-muted-foreground">
+				<Spinner />
+				<span>Connecting to {providerName}...</span>
+			</div>
+		{/if}
+	</div>
+{/snippet}
 
-<style>
-	main {
-		width: 100%;
-		height: 100%;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
-	}
-
-	main picture {
-		max-width: min(30%, 128px);
-		max-height: min(30%, 128px);
-	}
-	main img {
-		width: 100%;
-		height: 100%;
-	}
-
-	main img.animated {
-		animation: pulse ease-in 1400ms infinite alternate;
-	}
-
-	.wrapper {
-		display: flex;
-		gap: 1rem;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
-	}
-
-	button {
-		padding: 0.75rem 1rem;
-		border: 0.0625rem solid black;
-		border-radius: 0.25rem;
-		outline: none;
-		background-color: black;
-		box-shadow: 0 0 0 rgba(0, 0, 0, 0);
-		color: white;
-		font-weight: 400;
-		font-size: 1rem;
-		line-height: 1.5;
-		text-align: center;
-		text-decoration: none;
-		cursor: pointer;
-		user-select: none;
-		width: 100%;
-		height: 50px;
-		margin-bottom: 1rem;
-	}
-
-
-	@media (prefers-color-scheme: dark) {
-		button {
-			background-color: white;
-			color: black;
-		}
-	}
-
-	@keyframes pulse {
-		50% {
-			transform: scale(0.9);
-		}
-	}
-</style>
+{#if $authProvider.step === 'Idle' || $authProvider.step === 'Initialising' || $authProvider.step === 'Initialised' || $authProvider.step === 'InitialisingMechanism' || $authProvider.step === 'MechanismToChoose' || $authProvider.step === 'MechanismChosen' || $authProvider.step === 'GeneratingAccount' || $authProvider.step === 'WaitingForOAuthResponse' || $authProvider.step === 'InitializingOAuthPopup'}
+	<Screen center>
+		{@render logo(true)}
+	</Screen>
+{:else if $authProvider.step === 'ConfirmOAuth'}
+	<Screen center>
+		{@render logo(false)}
+		<div class="flex flex-col gap-2 text-center">
+			<h1 class="text-2xl font-semibold tracking-tight">Sign in with {providerName}</h1>
+			<p class="text-sm text-muted-foreground">You will be asked to sign in on a {providerName} window.</p>
+		</div>
+		<Button onclick={() => authProvider.connect({type: 'oauth', provider, usePopup: true})} type="submit" class={BIG}>
+			Continue
+		</Button>
+	</Screen>
+{:else if $authProvider.step === 'SignedIn'}
+	<AfterSignIn {approval} {continueAfterLogin} {goingToRedirect} {cancel} />
+{/if}
