@@ -31,9 +31,12 @@
 	let inputRef: HTMLInputElement | null = $state(null);
 	let canReadClipboard = $state(false);
 
-	// Codes arrive formatted as "123 456" or "123-456" as often as not; keep the digits.
+	// Codes arrive formatted as "123 456" or "123-456" as often as not; keep the digits. MORE digits
+	// than a code has means the clipboard holds something else (a whole email, a phone number), and
+	// guessing which six is a wasted attempt, so that pastes nothing.
 	function digitsOnly(text: string): string {
-		return text.replace(/\D/g, '').slice(0, numCharacters);
+		const digits = text.replace(/\D/g, '');
+		return digits.length > numCharacters ? '' : digits;
 	}
 
 	function onValueChange(next: string) {
@@ -53,10 +56,16 @@
 				inputRef?.focus();
 				return;
 			}
+			// Setting a full code fires bits-ui's onComplete, which submits it, EXCEPT when the field
+			// was already full (it fires on the transition to full). Submit by hand only then, so one
+			// paste is one submission without relying on the caller's debounce.
+			const wasFull = value.length === numCharacters;
 			value = code;
 			onAcknowledge();
 			if (code.length === numCharacters) {
-				onCodeUpdated(code);
+				if (wasFull) {
+					onCodeUpdated(code);
+				}
 			} else {
 				inputRef?.focus();
 			}
