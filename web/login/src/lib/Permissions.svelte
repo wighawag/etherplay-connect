@@ -7,6 +7,8 @@
 	import type {ApprovalUI} from './approval';
 	import Heading from './ui/Heading.svelte';
 	import {BIG} from './ui/sizes';
+	import ContractAddress from './ui/ContractAddress.svelte';
+	import {chainName} from './ui/chains';
 	import {cn} from '$lib/shadcn/utils.js';
 
 	/**
@@ -23,27 +25,6 @@
 		approval: ApprovalUI;
 		cancel: (error?: any) => void;
 	} = $props();
-
-	function shortAddress(address: string): string {
-		return `${address.slice(0, 6)}...${address.slice(-4)}`;
-	}
-
-	// Named where it is known, and shown as a raw id where it is not. Inventing a friendly name for
-	// an unknown chain would be worse than the number: it would be a claim nobody checked.
-	const CHAIN_NAMES: Record<number, string> = {
-		1: 'Ethereum',
-		10: 'Optimism',
-		100: 'Gnosis',
-		137: 'Polygon',
-		8453: 'Base',
-		42161: 'Arbitrum One',
-		11155111: 'Sepolia',
-		31337: 'a local development chain',
-	};
-
-	function chainName(chainId: number): string {
-		return CHAIN_NAMES[chainId] || `chain ${chainId}`;
-	}
 </script>
 
 {#snippet origin(value: string)}
@@ -65,9 +46,10 @@
 				{#each approval.blocking as outcome}
 					<li>
 						{#if outcome.request.type === 'delegation'}
-							acting for you at <code>{shortAddress(outcome.request.contract)}</code> on {chainName(
-								outcome.request.chainId,
-							)}
+							acting for you at <ContractAddress
+								address={outcome.request.contract}
+								chainId={outcome.request.chainId}
+							/> on {chainName(outcome.request.chainId)}
 						{:else}
 							something this wallet does not understand
 						{/if}
@@ -162,14 +144,25 @@
 				nobody reads. Each grant is its own decision because each grant is separately
 				refusable, and refusing one does not refuse the others.
 			-->
+			<!--
+				WHICH ACCOUNT, said again when the asking site is not the account's own. The access screen
+				named it, but that was one tap ago, and a grant read without it reads as being for this
+				site's account rather than for the other one's.
+			-->
 			<Heading icon={KeyRoundIcon} title="Permission request">
-				{@render origin(approval.request.windowOrigin)} is asking for:
+				{#if approval.request.windowOrigin !== approval.request.signingOrigin}
+					{@render origin(approval.request.windowOrigin)} is asking for the following, on your {@render origin(
+						approval.request.signingOrigin,
+					)} account:
+				{:else}
+					{@render origin(approval.request.windowOrigin)} is asking for:
+				{/if}
 			</Heading>
 
 			<div class="flex flex-col gap-2 rounded-lg border bg-card p-4">
 				{#if request.type === 'delegation'}
 					<p class="text-sm">
-						Permission to act in your name onchain, at one contract: <code>{shortAddress(request.contract)}</code> on
+						Permission to act in your name onchain, at one contract: <ContractAddress address={request.contract} chainId={request.chainId} /> on
 						{chainName(request.chainId)}.
 					</p>
 					<p class="text-xs text-muted-foreground">
