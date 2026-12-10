@@ -18,7 +18,7 @@
 
 <main class="mx-auto flex min-h-dvh w-full max-w-sm flex-col px-5 pt-5 pb-8">
 	<header class="flex items-center gap-2 text-muted-foreground select-none">
-		<BrandMark class="h-4 w-auto" />
+		<BrandMark class="h-5 w-auto" />
 		<span class="font-display text-xs tracking-wider">etherplay</span>
 	</header>
 	<div class={cn('flex flex-1 flex-col gap-6', center ? 'justify-center pb-[12dvh]' : 'pt-8')}>

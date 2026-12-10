@@ -1,29 +1,9 @@
 <script lang="ts">
-	import {cn} from '$lib/shadcn/utils.js';
-
-	// branding/logo.svg, inlined so it follows the theme: the bars are `currentColor`, and only the
-	// chevron wears the accent (see branding/README.md, "The chevron is the only accent").
+	// Etherplay's mark, the SAME file the popup uses as its favicon (`public/logo.svg`), so the two
+	// cannot drift apart. Not the mark in `branding/`: that one is a proposal Etherplay has not
+	// switched to yet. Its colours are fixed (amber bars, blue chevron) and read on both schemes.
+	// Decorative (empty alt): it always sits beside the word "etherplay", which names it already.
 	let {class: className}: {class?: string} = $props();
 </script>
 
-<svg
-	xmlns="http://www.w3.org/2000/svg"
-	viewBox="12 32 220 192"
-	class={cn('text-brand-ink', className)}
-	role="img"
-	aria-label="Etherplay Connect"
->
-	<g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round">
-		<path d="M26 72 H101" />
-		<path d="M26 128 H157" />
-		<path d="M26 184 H101" />
-	</g>
-	<path
-		d="M136 48 L216 128 L136 208"
-		fill="none"
-		stroke="#3b82f6"
-		stroke-width="32"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-</svg>
+<img src="/logo.svg" alt="" class={className} draggable="false" />

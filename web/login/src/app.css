@@ -25,9 +25,10 @@
  * because that app lets the user choose). */
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-/* shadcn-svelte tokens (neutral base, as in template-svelte-shadcn), with the
- * brand from branding/README.md layered on: plate #13171f as the dark
- * background, accent #3b82f6 as the focus ring. Button fills use #2563eb, one
+/* shadcn-svelte tokens (neutral base, as in template-svelte-shadcn), with
+ * Etherplay's colours layered on: #13171f, the page's dark background before
+ * the reskin, and the blue of the Etherplay mark (public/logo.svg, #3b82f6) as
+ * the focus ring. Button fills use #2563eb, one
  * step darker: white text on the accent itself is 3.4:1, under the 4.5:1 that
  * test/contrast.test.ts holds every token pair to. This is the one place a
  * reskin should have to touch, and that test is what keeps it readable. */
@@ -51,7 +52,6 @@
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
 	--ring: #3b82f6;
-	--brand-ink: #13171f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -74,7 +74,6 @@
 		--border: oklch(1 0 0 / 10%);
 		--input: oklch(1 0 0 / 15%);
 		--ring: #3b82f6;
-		--brand-ink: #f4f6fb;
 	}
 }
 
@@ -102,7 +101,6 @@
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
-	--color-brand-ink: var(--brand-ink);
 }
 
 @layer base {
