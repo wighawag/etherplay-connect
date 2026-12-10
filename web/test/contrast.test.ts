@@ -205,7 +205,8 @@ describe('the login host is readable in both colour schemes', () => {
 
 	// [text token, background token, what uses the pair, minimum ratio]. 4.5:1 is WCAG AA for text;
 	// 3:1 is its minimum for icons and other non-text marks.
-	const PAIRS: [string, string | ((scheme: Scheme) => string), string, number][] = [
+	type Colour = string | ((scheme: Scheme) => string);
+	const PAIRS: [Colour, Colour, string, number][] = [
 		['foreground', 'background', 'body text and titles', 4.5],
 		['muted-foreground', 'background', 'descriptions and hints', 4.5],
 		['card-foreground', 'card', 'text in a card', 4.5],
@@ -220,14 +221,40 @@ describe('the login host is readable in both colour schemes', () => {
 			'destructive buttons (Deny, Not this one)',
 			4.5,
 		],
+		[
+			'destructive',
+			// The destructive button on hover: `hover:bg-destructive/15`, also in dark (button.svelte). Not
+			// shadcn's `/20` and `dark:/30`, which put the red text under 4.5:1.
+			(scheme) => mix(token(scheme, 'destructive'), PAGE[scheme], 0.15),
+			'destructive buttons, hovered',
+			4.5,
+		],
+		[
+			'primary-foreground',
+			// The default button on hover: `hover:bg-primary/95` over the page (button.svelte). Not shadcn's
+			// `/80`, which washes the fill out under the white text.
+			(scheme) => mix(token(scheme, 'primary'), PAGE[scheme], 0.95),
+			'primary buttons, hovered',
+			4.5,
+		],
+		['foreground', 'card', 'text inherited inside a card (CriticalError, the permission card)', 4.5],
+		['muted-foreground', 'popover', 'labels in the contract popover', 4.5],
+		['popover-foreground', 'popover', 'the contract popover', 4.5],
+		[
+			// The error banner: Alert's description is `text-destructive/90` on `bg-card`.
+			(scheme) => mix(token(scheme, 'destructive'), token(scheme, 'card'), 0.9),
+			'card',
+			'the error banner',
+			4.5,
+		],
 		['primary', (scheme) => mix(token(scheme, 'primary'), PAGE[scheme], 0.1), 'heading icons', 3],
 		['destructive', (scheme) => mix(token(scheme, 'destructive'), PAGE[scheme], 0.1), 'warning icons', 3],
 	];
 	for (const [text, background, use, minimum] of PAIRS) {
 		for (const scheme of ['light', 'dark'] as const) {
-			const label = typeof background === 'string' ? background : 'its tinted background';
-			it(`--${text} on ${label} (${use}) in ${scheme} mode`, () => {
-				const fg = token(scheme, text);
+			const name = (c: Colour, fallback: string) => (typeof c === 'string' ? `--${c}` : fallback);
+			it(`${name(text, 'tinted text')} on ${name(background, 'its tinted background')} (${use}) in ${scheme} mode`, () => {
+				const fg = typeof text === 'string' ? token(scheme, text) : text(scheme);
 				const bg = typeof background === 'string' ? token(scheme, background) : background(scheme);
 				const ratio = contrast(fg, bg);
 				expect(ratio, `${fg} on ${bg} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(minimum);
