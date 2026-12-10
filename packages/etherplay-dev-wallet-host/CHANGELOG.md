@@ -1,5 +1,11 @@
 # @etherplay/dev-wallet-host
 
+## 0.4.3
+
+### Patch Changes
+
+- d66bf2e: The sign-in popup's header shows the Etherplay mark it already uses as its favicon, instead of the proposed Etherplay Connect mark from `branding/`, which Etherplay has not switched to.
+
 ## 0.4.2
 
 ### Patch Changes
