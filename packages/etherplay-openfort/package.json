@@ -1,6 +1,6 @@
 {
 	"name": "@etherplay/openfort",
-	"version": "0.5.10",
+	"version": "0.5.11",
 	"description": "Openfort implementation of the AuthProvider interface for etherplay-connect",
 	"keywords": [
 		"ethereum",
@@ -43,12 +43,14 @@
 	"devDependencies": {
 		"as-soon": "^0.0.11",
 		"prettier": "^3.5.3",
-		"typescript": "^5.8.3"
+		"typescript": "^5.8.3",
+		"vitest": "^4.0.18"
 	},
 	"scripts": {
 		"build": "tsc --project tsconfig.json",
 		"dev": "tsc --project tsconfig.json --watch",
 		"format:check": "prettier --check .",
-		"format": "prettier --write ."
+		"format": "prettier --write .",
+		"test": "vitest run"
 	}
 }

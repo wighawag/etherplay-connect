@@ -971,7 +971,12 @@ export type ConnectionStore<
 	// nothing, so it is safe to call while rendering. The standalone `canActAs(connection, address)`
 	// is the same answer against a state you already hold (a `$connection` in a reactive block).
 	canActAs: (address: `0x${string}`) => boolean;
-	requestSignature: () => Promise<void>;
+	// Ask the wallet for the sign-in signature. `options.doNotStoreLocally` decides, for this
+	// sign-in, whether the origin account is saved; without it, the choice of the `connect()` or
+	// `ensureConnected()` that brought the wallet here stands. Pass it from a confirm screen that
+	// asks the user ("do not ask again on this device"): after a reload that auto-connected to the
+	// last wallet, no call has made that choice.
+	requestSignature: (options?: {doNotStoreLocally?: boolean}) => Promise<void>;
 	connectToAddress: (
 		address: `0x${string}`,
 		options?: {requireUserConfirmationBeforeSignatureRequest: boolean},
@@ -2326,10 +2331,14 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		});
 	}
 
-	async function requestSignature() {
+	async function requestSignature(options?: {doNotStoreLocally?: boolean}) {
 		if ($connection.step !== 'WalletConnected' && $connection.step !== 'WaitingForSignature') {
 			throw new Error(`invalid step: ${$connection.step}, needs to be WalletConnected`);
 		}
+		// The sign-in's own choice, when it makes one, for this sign-in only: without it, whatever the
+		// last `connect()` set (after an auto-connect on load, no choice at all). Kept out of `remember`
+		// so a sign-in that fails leaves the next one to the connect's choice, not to this one.
+		const storeChoice = options?.doNotStoreLocally === undefined ? undefined : !options.doNotStoreLocally;
 
 		const provider = $connection.wallet.provider;
 		const message = originKeyMessage(originToSignWith());
@@ -2419,7 +2428,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			account,
 			wallet: $connection.wallet,
 		});
-		if (remember) {
+		if (storeChoice ?? remember) {
 			saveOriginAccount(account);
 		}
 	}
@@ -2810,7 +2819,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 					(requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
 					!options?.requireUserConfirmationBeforeSignatureRequest
 				) {
-					await requestSignature();
+					// This connect's choice, as for every other sign-in it leads to: `remember` is only set below.
+					await requestSignature({doNotStoreLocally: options?.doNotStoreLocally ?? false});
 					return;
 				}
 				if ($connection.step !== 'WalletChosen') {
@@ -3709,7 +3719,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 						// The narrow remedy: the wallet is already connected on the right account, so the only
 						// thing between here and `SignedIn` is the signature. Reconnecting would prompt twice.
 						// Failures land on the state as an error, which the subscription below reports.
-						runAttempt(requestSignature());
+						// Its own `doNotStoreLocally` decides this sign-in, as it would through a connect.
+						runAttempt(requestSignature({doNotStoreLocally: opts?.doNotStoreLocally}));
 						return true;
 					}
 					// Nothing started: the pending thing is a click in the app. Reported honestly, so the
