@@ -88,6 +88,15 @@ export type LockableWallet = {
 	addChainCalls: () => any[];
 	/** The chain the wallet reports, as a wallet does after the user approves a switch. */
 	setChainId: (chainIdAsHex: string) => void;
+	/**
+	 * Move to a chain WITHOUT announcing it: `eth_chainId` answers the new chain, and no
+	 * `chainChanged` is emitted. That is what a MetaMask whose in-page session failed to restore
+	 * looks like to the page after the user approves a switch (seen on conquest-spike-4): the switch
+	 * prompt resolves with success, the wallet is on the new chain, and the announcement never comes.
+	 */
+	setChainIdSilently: (chainIdAsHex: string) => void;
+	/** ANNOUNCE a chain without changing what `eth_chainId` answers, as `announceAccounts` does for accounts. */
+	announceChain: (chainIdAsHex: string) => void;
 	/** What `personal_sign` answers, for a wallet that returns something that is not a signature. */
 	setSignature: (signature: string) => void;
 	/**
@@ -289,6 +298,12 @@ export function installLockableWallet(options?: {
 		addChainCalls: () => addChainCalls,
 		setChainId: (chainIdAsHex: string) => {
 			chainId = chainIdAsHex;
+			emit('chainChanged', chainIdAsHex);
+		},
+		setChainIdSilently: (chainIdAsHex: string) => {
+			chainId = chainIdAsHex;
+		},
+		announceChain: (chainIdAsHex: string) => {
 			emit('chainChanged', chainIdAsHex);
 		},
 		holdNext: (method) => {
