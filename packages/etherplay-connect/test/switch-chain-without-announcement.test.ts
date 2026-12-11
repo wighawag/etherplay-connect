@@ -139,6 +139,8 @@ describe('switchWalletChain when the wallet does not announce the switch', () =>
 
 		const switching = connection.switchWalletChain();
 		await vi.advanceTimersByTimeAsync(50);
+		// Still asking, so the read really is the one being held.
+		expect(snapshot().wallet.switchingChain).toBe('switchingChain');
 		wallet.announceChain('0x5');
 		release?.();
 		await vi.advanceTimersByTimeAsync(200);

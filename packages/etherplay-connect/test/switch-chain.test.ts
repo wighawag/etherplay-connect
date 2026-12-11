@@ -334,8 +334,10 @@ describe('switchWalletChain', () => {
 	});
 
 	it('follows the wallet onto the new chain, and back off it', async () => {
-		// The switch itself does not update `chainId`: the wallet's `chainChanged` announcement
-		// does, which is also what happens when the user switches chain in the wallet directly.
+		// The wallet's `chainChanged` announcement normally moves `chainId`, which is also what happens
+		// when the user switches chain in the wallet directly. After an accepted switch the connection
+		// also reads `eth_chainId`, for a wallet that never announces it
+		// (`switch-chain-without-announcement.test.ts`).
 		// `invalidChainId` is what a consumer renders "wrong network" from.
 		const {connection, snapshot, wallet} = await connected();
 		expect(snapshot().wallet.invalidChainId).toBe(false);
