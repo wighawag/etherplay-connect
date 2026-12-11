@@ -2453,7 +2453,19 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		}
 	}
 
+	/**
+	 * How many `chainChanged` announcements the wallet has made. `recordTheChainTheWalletIsOn` reads it
+	 * around its own `eth_chainId` question: an announcement made while that question was out is newer
+	 * than its answer.
+	 */
+	let chainAnnouncements = 0;
+
 	function onChainChanged(chainIdAsHex: `0x${string}`) {
+		chainAnnouncements++;
+		applyChainId(chainIdAsHex);
+	}
+
+	function applyChainId(chainIdAsHex: `0x${string}`) {
 		const chainId = Number(chainIdAsHex).toString();
 		if (_wallet) {
 			_wallet.chainId = chainId;
@@ -4655,8 +4667,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			if (result) {
 				throw result;
 			}
-			// The chain itself is not recorded here: the wallet announces `chainChanged`, and that is
-			// what moves the connection, exactly as when the user switches chain in the wallet.
+			// The wallet normally announces `chainChanged`, and that moves the connection. It does not
+			// always: a MetaMask whose in-page session failed to restore accepted the switch and never
+			// said so, leaving `invalidChainId` true for good. So ask it which chain it is on.
+			await recordTheChainTheWalletIsOn(wallet.provider);
 			doneAsking();
 			return;
 		} catch (err) {
@@ -4713,7 +4727,38 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			doneAsking({message, cause: err, reason: reasonForError(err)});
 			throw err;
 		}
+		// As after a switch: the add moved the wallet, and its `chainChanged` may never come.
+		await recordTheChainTheWalletIsOn(wallet.provider);
 		doneAsking();
+	}
+
+	/**
+	 * Ask the wallet which chain it is on and record it as `chainChanged` would, for a wallet that
+	 * accepted a switch or an add without announcing it.
+	 *
+	 * Never fights the announcement: one that arrives while this question is out is newer than the
+	 * answer, so the answer is dropped. Nor the user: if they disconnected or moved to another wallet
+	 * meanwhile, the answer is about a wallet that is no longer theirs. A failed read is ignored, since
+	 * the switch itself succeeded and the announcement may still come.
+	 */
+	async function recordTheChainTheWalletIsOn(provider: WalletProvider<WalletProviderType>): Promise<void> {
+		if ($connection.wallet?.provider !== provider) {
+			return;
+		}
+		const announcementsBefore = chainAnnouncements;
+		let chainIdAsHex: `0x${string}`;
+		try {
+			chainIdAsHex = await withTimeout(provider.getChainId(), undefined, undefined, 'eth_chainId');
+		} catch {
+			return;
+		}
+		if (chainAnnouncements !== announcementsBefore) {
+			return;
+		}
+		if ($connection.wallet?.provider !== provider || (_wallet && _wallet.provider !== provider)) {
+			return;
+		}
+		applyChainId(chainIdAsHex);
 	}
 
 	/**
