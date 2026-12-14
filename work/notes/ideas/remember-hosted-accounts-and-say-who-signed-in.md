@@ -19,14 +19,14 @@ Restoring a hosted account without the popup is technically easy. The popup retu
 
 What is missing is not the restore, it is knowing which account the user means and when:
 
-- **Identity.** With no wallet, nothing announces an address. A request names an account only for a mnemonic (mnemonic plus index), and for email only when the app passes the address (it is optional, and the user often types it in the popup). An oauth request names only the provider, not which Google (or other) account. For those, only the popup can say who is signing in.
+- **Identity.** With no wallet, nothing announces an address. A mnemonic request carries the mnemonic and index in its type, but @etherplay/connect does not forward them to the popup today (it sends `type=mnemonic` only, pinned by `test/popup-url.test.ts`), so nothing links them to the account that comes back. An email request names the account only when the app passes the address (it is optional, and the user often types it in the popup). An oauth request names only the provider, not which Google (or other) account. For those, only the popup can say who is signing in.
 - **Trigger.** A wallet sign-in is followed back when the wallet announces `accountsChanged`. A hosted account has no such event: going back to one would have to be something the app asks for.
 
 ## Options for remembering hosted accounts
 
 **(a) A remembered-accounts list plus "sign in as this account" (preferred).** The connection exposes the accounts it remembers in this tab (address, mechanism, whatever display information it has), and a call that signs one of them in by address from memory. The app shows them in its picker ("recently used accounts"). Cost: new public API in @etherplay/connect, and UI in each app that wants it (jolly-roger first). It works for every mechanism, oauth included, because the user picks the account rather than the library guessing it.
 
-**(b) Matching rules inside `connect`.** `connect({type: 'mnemonic', mnemonic, index})` and `connect({type: 'email', email})` would restore a remembered account with the same mnemonic and index, or the same email, instead of opening the popup. Cost: no new API, but it only works for mnemonic and for email with the address given, never for oauth, and it puts per-mechanism identity rules inside `connect`. Guessing an oauth account without the popup would be wrong too easily, so it must not be attempted.
+**(b) Matching rules inside `connect`.** `connect({type: 'mnemonic', mnemonic, index})` and `connect({type: 'email', email})` would restore a remembered account with the same mnemonic and index, or the same email, instead of opening the popup. Cost: no new API, but it only works for email with the address given and for mnemonic once the library forwards the mnemonic and index (or the popup reports them back), never for oauth, and it puts per-mechanism identity rules inside `connect`. Guessing an oauth account without the popup would be wrong too easily, so it must not be attempted.
 
 Risks common to both:
 
