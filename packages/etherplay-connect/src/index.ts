@@ -725,6 +725,16 @@ const baseStorageKeyAccount = '__origin_account';
 const baseStorageKeyLastWallet = '__last_wallet';
 
 /**
+ * Whether a connection remembers, in memory, the wallet accounts it signed in during this tab's life
+ * when `rememberSignedInAccounts` is not given. See that setting on `createConnection`.
+ *
+ * OFF, and one constant so that flipping it is one line. Off because remembering keeps an account's
+ * signer private key and data secret in memory past the moment the user cancelled or switched away,
+ * and because it changes WHEN a wallet is asked to sign, which an app's UX and tests may rely on.
+ */
+const REMEMBER_SIGNED_IN_ACCOUNTS_BY_DEFAULT = false;
+
+/**
  * The EIP-6963 rdns of the MetaMask builds the #47773 workaround in `switchWalletChain` applies to:
  * the extension (where the regression and the probe's no-prompt answers were measured) and its
  * Flask build. Exact names, not an `io.metamask.*` prefix, so a build nobody measured is not probed.
@@ -1187,6 +1197,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
 	storagePrefix?: string;
+	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', true>;
 
 // SignedIn target (the default) - walletHost required
@@ -1208,6 +1219,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
 	storagePrefix?: string;
+	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', false>;
 
 // Implementation signature
@@ -1269,6 +1281,33 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	// Defaults to '', which keeps the historical keys `__origin_account` and `__last_wallet`
 	// exactly as they are, so existing single-connection apps keep their stored session.
 	storagePrefix?: string;
+	/**
+	 * Remember, IN MEMORY ONLY, the wallet accounts this connection signed in during this tab's life,
+	 * so that signing in again as one of them does not ask the wallet to sign again.
+	 *
+	 * When the flow reaches `WalletConnected` for an account it remembers (same address, same wallet,
+	 * same signing origin) while the wallet is offering that account (`wallet.status` `connected`), it
+	 * goes straight on to `SignedIn` with the remembered account, through `requestSignature`, which
+	 * publishes it instead of asking the wallet. No signature is asked for, so nothing waits on the
+	 * app's "sign in" button either: `requestSignatureAutomaticallyIfPossible` and
+	 * `requireUserConfirmationBeforeSignatureRequest` govern prompts, and there is none. The account is
+	 * stored if this sign-in chose so (`doNotStoreLocally` of `requestSignature`, or of the `connect` or
+	 * `ensureConnected` that led here), else only if its original sign-in was stored.
+	 *
+	 * The wallet moving to a remembered account is FOLLOWED, as `useCurrentAccount` follows any: from a
+	 * state about an account (signed in, or one signature short of it), the connection reconnects as
+	 * the wallet's current account and lands signed in. A wallet moving to an account it does not
+	 * remember is reported as `wallet.accountChanged`, as before.
+	 *
+	 * Kept across a `cancel()`, an account switch and a connect to another account. Forgotten for the
+	 * account the connection is on when `disconnect()` is called. Never written to any storage, so it
+	 * is gone when the tab closes or reloads. The hosted mechanisms (email, social, mnemonic) are not
+	 * remembered: their sign-in is a popup, not a wallet signature.
+	 *
+	 * Defaults to `false`: remembering keeps the signer private key and data secret of an account in
+	 * memory after the user cancelled or switched away from it. Only meaningful on `SignedIn` targets.
+	 */
+	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, TargetStep, boolean> {
 	function originToSignWith() {
 		return settings.signingOrigin || origin;
@@ -1279,6 +1318,90 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	const storagePrefix = settings.storagePrefix || '';
 	const storageKeyAccount = `${storagePrefix}${baseStorageKeyAccount}`;
 	const storageKeyLastWallet = `${storagePrefix}${baseStorageKeyLastWallet}`;
+
+	// The wallet accounts signed in during this tab's life, when `rememberSignedInAccounts` is on. In
+	// this Map and nowhere else: never written to storage. See `rememberSignedInAccounts`.
+	const rememberSignedInAccounts = settings.rememberSignedInAccounts ?? REMEMBER_SIGNED_IN_ACCOUNTS_BY_DEFAULT;
+	//
+	// Each entry carries `stored`: whether the sign-in that produced it was STORED, which is what a
+	// restore from memory stores by when nothing chose for it. Not the connection's `remember`, which
+	// is the last `connect()`'s choice and says "store" for a `connect()` given no options: restoring by
+	// it saved accounts the user had asked, at the sign-in, not to store. `false` until a sign-in says
+	// otherwise, so a restore never stores what the user did not choose to store.
+	const rememberedAccounts = new Map<string, {account: OriginAccount; stored: boolean}>();
+	const rememberedAccountKey = (signingOrigin: string, walletName: string, address: string) =>
+		JSON.stringify([signingOrigin, walletName, address.toLowerCase()]);
+	/** Keep the account a state is signed in as, when it is a wallet sign-in. Called on every publish. */
+	function rememberIfSignedIn(connection: ConnectionInput<WalletProviderType>) {
+		if (!rememberSignedInAccounts || connection.step !== 'SignedIn' || connection.mechanism.type !== 'wallet') {
+			return;
+		}
+		const account = connection.account as OriginAccount;
+		if (!account.signer || !connection.mechanism.name) {
+			return;
+		}
+		const key = rememberedAccountKey(account.signer.origin, connection.mechanism.name, account.address);
+		rememberedAccounts.set(key, {account, stored: rememberedAccounts.get(key)?.stored ?? false});
+	}
+	/** Record whether the sign-in of `account` was stored. See `rememberedAccounts`. */
+	function rememberStorageChoice(account: OriginAccount, walletName: string, stored: boolean) {
+		const entry = rememberedAccounts.get(rememberedAccountKey(account.signer.origin, walletName, account.address));
+		if (entry) {
+			entry.stored = stored;
+		}
+	}
+	/**
+	 * The remembered account a state could be signed in as without asking the wallet, if any.
+	 *
+	 * Only for a state that is one signature short of `SignedIn` (`WalletConnected`, or
+	 * `WaitingForSignature`), and only while the wallet is offering that account. A real sign-in asks
+	 * the wallet, which refuses an account it no longer authorises (`status` `disconnected` or `locked`
+	 * while the step is still `WalletConnected`); signing in from memory there would publish `SignedIn`
+	 * for an account the wallet has just withdrawn. Such a state goes to the wallet, as it does
+	 * without memory.
+	 */
+	function rememberedAccountFor(
+		connection: ConnectionInput<WalletProviderType>,
+	): {account: OriginAccount; stored: boolean} | undefined {
+		// `rememberedAccounts.size` first: nothing below (`originToSignWith` reads the page's origin) is
+		// worth doing, or able to fail, while nothing is remembered.
+		if (
+			!rememberSignedInAccounts ||
+			rememberedAccounts.size === 0 ||
+			targetStep !== 'SignedIn' ||
+			(connection.step !== 'WalletConnected' && connection.step !== 'WaitingForSignature') ||
+			connection.wallet.status !== 'connected' ||
+			!connection.mechanism.name
+		) {
+			return undefined;
+		}
+		const address = connection.mechanism.address.toLowerCase() as `0x${string}`;
+		if (!connection.wallet.accounts.some((account) => account.toLowerCase() === address)) {
+			return undefined;
+		}
+		return rememberedAccounts.get(rememberedAccountKey(originToSignWith(), connection.mechanism.name, address));
+	}
+	/**
+	 * Whether the wallet's current account is one this connection remembers, so the flow can follow it
+	 * there without asking anybody anything. See `onAccountChanged`.
+	 */
+	function remembersWalletAccount(walletName: string | undefined, address: `0x${string}`): boolean {
+		return (
+			rememberSignedInAccounts &&
+			rememberedAccounts.size > 0 &&
+			targetStep === 'SignedIn' &&
+			!!walletName &&
+			rememberedAccounts.has(rememberedAccountKey(originToSignWith(), walletName, address))
+		);
+	}
+	/** Forget every remembered sign-in of `address` (an explicit `disconnect()`). */
+	function forgetRememberedAccount(address: string) {
+		for (const [key, {account}] of rememberedAccounts) {
+			if (account.address.toLowerCase() === address.toLowerCase()) {
+				rememberedAccounts.delete(key);
+			}
+		}
+	}
 
 	const walletConnector =
 		settings.walletConnector || (new EthereumWalletConnector() as unknown as WalletConnector<WalletProviderType>);
@@ -1467,6 +1590,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if (movesTheFlow($connection, connection)) {
 			flowTransitions++;
 		}
+		rememberIfSignedIn(connection);
 		// A STATE THAT SHOWS NO WALLET MUST NOT LEAVE ONE LIVE, and this is where that is made true
 		// rather than at each of the eleven places that used to remember it. Two of those eleven did
 		// not: a bare `connect()` landing on `MechanismToChoose`, and a sign-in popup launched by a
@@ -2024,6 +2148,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 											switchingChain: false,
 										},
 									});
+									// It came out of storage, so its sign-in was stored: see `rememberedAccounts`.
+									rememberStorageChoice(existingAccount, walletMechanism.name, true);
 									alwaysOnProviderWrapper.setWalletStatus('connected');
 									onAccountChanged(accounts);
 									watchForAccountChange(walletProvider);
@@ -2340,6 +2466,39 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		// so a sign-in that fails leaves the next one to the connect's choice, not to this one.
 		const storeChoice = options?.doNotStoreLocally === undefined ? undefined : !options.doNotStoreLocally;
 
+		// AN ACCOUNT SIGNED IN EARLIER IN THIS TAB is published from memory rather than signed again,
+		// when the connection remembers them. The same `SignedIn` a real sign-in publishes, stored by the
+		// same rule, so nothing downstream can tell the two apart except the wallet, which is not asked.
+		// See `rememberedAccountFor` for when it applies.
+		const remembered = rememberedAccountFor($connection);
+		if (remembered) {
+			// A prompt still out from an earlier attempt is superseded, as a new prompt would supersede it.
+			if (signaturePending) {
+				const tmp = signaturePending;
+				signaturePending = undefined;
+				tmp.reject(new Error('signature request replaced', {cause: {code: 111111}}));
+			}
+			const walletName = $connection.mechanism.name;
+			set({
+				...$connection,
+				step: 'SignedIn',
+				account: remembered.account,
+				wallet: $connection.wallet,
+			});
+			// This sign-in's own choice when it makes one (the confirm screen's, or the connect's that led
+			// here), else the choice made when the account was first signed in. See `rememberedAccounts`.
+			//
+			// Never more than that: a connect that explicitly said not to store wins over the original
+			// sign-in's choice, whoever calls `requestSignature` first (an app's subscriber can, on the
+			// `WalletConnected` this connect published, before the connect's own call).
+			const store = storeChoice ?? (remembered.stored && !connectSaidDoNotStore);
+			rememberStorageChoice(remembered.account, walletName, store);
+			if (store) {
+				saveOriginAccount(remembered.account);
+			}
+			return;
+		}
+
 		const provider = $connection.wallet.provider;
 		const message = originKeyMessage(originToSignWith());
 
@@ -2428,6 +2587,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			account,
 			wallet: $connection.wallet,
 		});
+		rememberStorageChoice(account, $connection.mechanism.name, storeChoice ?? remember);
 		if (storeChoice ?? remember) {
 			saveOriginAccount(account);
 		}
@@ -2550,9 +2710,23 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			}
 
 			if (accountsFormated.length > 0 && accountsFormated[0] != $connection.mechanism.address) {
+				// FOLLOWING the wallet back to an account this connection REMEMBERS is the same move as
+				// `useCurrentAccount`'s, and lands the same way: the connect finds the account remembered and
+				// signs it in from memory, so the user is asked nothing. Only from a state that is about an
+				// account (signed in, or one signature short of it): a picker or a failure is the user's to
+				// resolve, and so is a resting `addressUnavailable` (an `ensureConnected` is waiting for ANOTHER
+				// account, and would only pull the connection back). See `rememberSignedInAccounts`.
+				const followsRemembered =
+					!addressUnavailable &&
+					($connection.step === 'SignedIn' ||
+						$connection.step === 'WalletConnected' ||
+						$connection.step === 'WaitingForSignature') &&
+					$connection.mechanism.type === 'wallet' &&
+					remembersWalletAccount($connection.mechanism.name, accountsFormated[0]);
 				if (
 					$connection.wallet &&
-					(settings?.useCurrentAccount == 'always' ||
+					(followsRemembered ||
+						settings?.useCurrentAccount == 'always' ||
 						(settings?.useCurrentAccount == 'whenSingle' && accountsFormated.length == 1))
 				) {
 					// FOLLOWING the wallet, so the address is a preference, not a demand: the user may move
@@ -2562,8 +2736,11 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 					// the user was connected as a moment ago. As a preference, it degrades to an ordinary
 					// connect on whatever the wallet offers by then, which under `useCurrentAccount` is its
 					// current account. The public `connectToAddress` still demands.
+					//
+					// A remembered follow is marked as such: see `followsRemembered` on `connect`.
 					connect({type: 'wallet', address: accountsFormated[0], name: $connection.mechanism.name}, undefined, {
 						addressIsPreference: true,
+						followsRemembered,
 					});
 				} else {
 					set({
@@ -2779,6 +2956,29 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	let remember: boolean = false;
+	// Whether the last `connect()` EXPLICITLY said not to store (`remember` cannot tell that from no
+	// choice at all). A sign-in from memory with no choice of its own never stores against it, even
+	// when the account's original sign-in was stored: see the memory branch of `requestSignature`.
+	let connectSaidDoNotStore = false;
+	/**
+	 * The signature step of a `connect` that has just published `WalletConnected` for `address`.
+	 *
+	 * Carries the connect's own `doNotStoreLocally` to the sign-in, which is what a real sign-in did
+	 * already through `remember` and what a sign-in from memory needs explicitly (it does not read
+	 * `remember`: see `rememberedAccounts`).
+	 *
+	 * Skipped when the connection is already signed in as that account. A sign-in from memory is
+	 * synchronous, so a subscriber reacting to `WalletConnected` (an app's confirm screen calling
+	 * `requestSignature()`) can already have taken the connection to `SignedIn`, and asking again would
+	 * throw, and land the attempt on a failure that tears the wallet down. Anything else goes to
+	 * `requestSignature` as it always did.
+	 */
+	async function signInAfterLanding(address: `0x${string}`, options: ConnectOptions | undefined) {
+		if ($connection.step === 'SignedIn' && $connection.account.address.toLowerCase() === address.toLowerCase()) {
+			return;
+		}
+		await requestSignature({doNotStoreLocally: options?.doNotStoreLocally});
+	}
 	/**
 	 * @param internal not part of the public `connect` surface. THREE things an address can mean,
 	 * and they are told apart here rather than by inspecting the caller:
@@ -2800,7 +3000,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	async function connect(
 		mechanism?: Mechanism,
 		options?: ConnectOptions,
-		internal?: {addressIsPreference?: boolean; reportUnavailableAddress?: boolean},
+		internal?: {addressIsPreference?: boolean; reportUnavailableAddress?: boolean; followsRemembered?: boolean},
 	) {
 		if (!mechanism && (targetStep === 'WalletConnected' || walletOnly)) {
 			mechanism = {type: 'wallet'};
@@ -2840,7 +3040,16 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				}
 			}
 		}
-		remember = !(options?.doNotStoreLocally || false);
+		// A remembered follow (`onAccountChanged`) is the library moving, not the app choosing anything,
+		// so it leaves the connect's storage choice as it was.
+		if (!internal?.followsRemembered) {
+			remember = !(options?.doNotStoreLocally || false);
+			connectSaidDoNotStore = options?.doNotStoreLocally === true;
+		}
+		// It follows the wallet's current account the way `useCurrentAccount` does: if the user has moved
+		// on again before the accounts are read, to whatever the wallet is on, never to a picker that would
+		// replace a working session.
+		const followsCurrentAccount = !!settings?.useCurrentAccount || !!internal?.followsRemembered;
 		if (mechanism) {
 			if (mechanism.type === 'wallet') {
 				// Remember what connect() is about to modify, so the catch block can distinguish
@@ -2992,7 +3201,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 									// picker would answer a question they did not ask; they get the wallet's current
 									// account plus a resting reason naming every account it does offer.
 									const nextStep =
-										!settings?.useCurrentAccount && !requestedAddress && !unavailableAddress && accounts.length > 1
+										!followsCurrentAccount && !requestedAddress && !unavailableAddress && accounts.length > 1
 											? 'ChooseWalletAccount'
 											: 'WalletConnected';
 									const account = requestedAddress || accounts[0];
@@ -3039,8 +3248,9 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 									if (
 										newState.step === 'WalletConnected' &&
 										!unavailableAddress &&
-										(requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
-										!options?.requireUserConfirmationBeforeSignatureRequest
+										(rememberedAccountFor(newState) ||
+											((requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
+												!options?.requireUserConfirmationBeforeSignatureRequest))
 									) {
 										watchForAccountChange(_wallet.provider);
 
@@ -3048,7 +3258,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 										set(newState);
 										alwaysOnProviderWrapper.setWalletStatus('connected');
 										saveLastWallet(newState.mechanism);
-										await requestSignature();
+										await signInAfterLanding(newState.mechanism.address, options);
 									} else {
 										landed = true;
 										set(newState);
@@ -3084,7 +3294,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 								// See the same expression on the requestAccounts branch above: a caller who named an
 								// account gets a reason, not a picker.
 								const nextStep =
-									!settings?.useCurrentAccount && !requestedAddress && !unavailableAddress && accounts.length > 1
+									!followsCurrentAccount && !requestedAddress && !unavailableAddress && accounts.length > 1
 										? 'ChooseWalletAccount'
 										: 'WalletConnected';
 								const newState: ConnectionInput<WalletProviderType> =
@@ -3122,18 +3332,22 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 												account: {address: account},
 												addressUnavailable: addressUnavailableFor(accounts, account),
 											};
+								// A REMEMBERED ACCOUNT goes straight on to `SignedIn`, whatever the settings about
+								// asking for the signature say: there is no signature to ask for, so nothing for the
+								// user to confirm and no prompt to defer. See `rememberSignedInAccounts`.
 								if (
 									newState.step === 'WalletConnected' &&
 									!unavailableAddress &&
-									(requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
-									!options?.requireUserConfirmationBeforeSignatureRequest
+									(rememberedAccountFor(newState) ||
+										((requestSignatureAutomaticallyIfPossible || options?.requestSignatureRightAway) &&
+											!options?.requireUserConfirmationBeforeSignatureRequest))
 								) {
 									landed = true;
 									set(newState);
 									alwaysOnProviderWrapper.setWalletStatus('connected');
 									saveLastWallet(newState.mechanism);
 									watchForAccountChange(_wallet.provider);
-									await requestSignature();
+									await signInAfterLanding(newState.mechanism.address, options);
 								} else {
 									watchForAccountChange(_wallet.provider);
 									landed = true;
@@ -3724,9 +3938,11 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 					return true;
 				}
 				if (step === 'SignedIn' && readyToSign($connection)) {
+					// A remembered account needs no signature, so nothing waits on the app's button.
 					const mayRequestSignature =
-						(requestSignatureAutomaticallyIfPossible || opts?.requestSignatureRightAway) &&
-						!opts?.requireUserConfirmationBeforeSignatureRequest;
+						!!rememberedAccountFor($connection) ||
+						((requestSignatureAutomaticallyIfPossible || opts?.requestSignatureRightAway) &&
+							!opts?.requireUserConfirmationBeforeSignatureRequest);
 					if (mayRequestSignature) {
 						// The narrow remedy: the wallet is already connected on the right account, so the only
 						// thing between here and `SignedIn` is the signature. Reconnecting would prompt twice.
@@ -4030,6 +4246,16 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	function disconnect() {
+		// An explicit disconnect forgets the account it disconnects, in memory too. See
+		// `rememberSignedInAccounts`.
+		const disconnecting =
+			('account' in $connection ? $connection.account?.address : undefined) ??
+			('mechanism' in $connection && $connection.mechanism?.type === 'wallet'
+				? $connection.mechanism.address
+				: undefined);
+		if (disconnecting) {
+			forgetRememberedAccount(disconnecting);
+		}
 		deleteOriginAccount();
 		deleteLastWallet();
 		// The wallet goes with the Idle state below, via `set`.
