@@ -1,5 +1,0 @@
----
-'@etherplay/connect': minor
----
-
-New `createConnection` option `rememberSignedInAccounts` (`SignedIn` targets, default `false`). When on, the connection remembers, in memory only, the wallet accounts it signed in during this tab's life (including one restored from storage on load), keyed by address, wallet and signing origin. Reaching `WalletConnected` for a remembered account, while the wallet offers it, goes straight on to `SignedIn` with that account: no signature, and no stop for the app's confirm step, whatever `requestSignatureAutomaticallyIfPossible` and `requireUserConfirmationBeforeSignatureRequest` say. The wallet moving to a remembered account is followed, as `useCurrentAccount` would, and lands signed in. Kept across a `cancel()` and an account switch, forgotten for the disconnected account on `disconnect()`, never written to storage by the memory itself: a restored account is stored only when that sign-in chose so, or, with no choice made, when its original sign-in was. The `doNotStoreLocally` persistence is unchanged.
