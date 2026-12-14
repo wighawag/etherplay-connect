@@ -404,6 +404,33 @@ const hasSigner = connection.targetStep === 'SignedIn';
 | `prioritizeWalletProvider`                | `boolean`                                           | No          | Prioritize wallet for RPC calls                                                                                                                                                                                                   |
 | `requestsPerSecond`                       | `number`                                            | No          | Rate limit for RPC requests                                                                                                                                                                                                       |
 | `storagePrefix`                           | `string`                                            | No          | Namespace this connection's persisted state (default: `''`)                                                                                                                                                                       |
+| `rememberSignedInAccounts`                | `boolean`                                           | No          | `SignedIn` targets: sign an account in again, within the same tab, with no signature and no confirm step (default: `false`); see [Remembering sign-ins within a tab](#remembering-sign-ins-within-a-tab)                          |
+
+## Remembering sign-ins within a tab
+
+A wallet sign-in derives the account's signer and data secret from a signature. Without this option, signing in again as an account within a tab always asks the wallet to sign, after a `cancel()` or an account switch alike: a stored sign-in (`doNotStoreLocally: false`) is only read back on the next load, and only the last one is kept.
+
+With `rememberSignedInAccounts: true`, the connection keeps the wallet accounts it signed in during this tab's life (including one restored from storage on load) **in memory**, keyed by address, wallet and signing origin. Coming back to one of them signs it in again with no signature and no confirm step: when the flow reaches `WalletConnected` for a remembered account, it goes straight on to `SignedIn` with that account. It is stored if this sign-in chose so (`requestSignature({doNotStoreLocally})`, or the `doNotStoreLocally` of the `connect` or `ensureConnected` that led here); with no choice made, it is stored only if the account's original sign-in was (an account restored from storage on load was), and never against a `connect` that said `doNotStoreLocally: true`.
+
+```ts
+const connection = createConnection({
+	targetStep: 'SignedIn',
+	walletOnly: true,
+	chainInfo,
+	rememberSignedInAccounts: true,
+});
+```
+
+- **Kept** across a `cancel()`, an account switch, and a connect to another account.
+- **Forgotten** for the account the connection is on when `disconnect()` is called. Other remembered accounts stay.
+- **Never written to any storage**: it is gone when the tab closes or reloads. Storing the account for the next visit is still `doNotStoreLocally`'s job, unchanged.
+- **No confirm step.** A remembered account does not rest on `WalletConnected`, whatever `requestSignatureAutomaticallyIfPossible` and `requireUserConfirmationBeforeSignatureRequest` say: they govern the signature prompt, and there is none. `WalletConnected` is still published on the way, as with a real sign-in, and `SignedIn` follows in the same tick. An app that calls `requestSignature()` itself after waiting for `WalletConnected` must expect the connection to be `SignedIn` already (`requestSignature()` throws on `SignedIn`).
+- **The wallet is followed back.** When the user moves the wallet to an account the connection remembers, from a state about an account (`SignedIn`, `WalletConnected`, `WaitingForSignature`), the connection reconnects as that account and lands signed in, as `useCurrentAccount` would. Moving to an account it does not remember is reported as `wallet.accountChanged`, as before. The follow is a reconnect: the connection passes through `WaitingForWalletConnection` (no wallet, no account) on its way back to `SignedIn`; if the reconnect fails (the wallet stops answering), it lands on that failure rather than staying on the old session; and if the user moves the wallet on again before the accounts are read, it goes to the wallet's current account, never to the account picker (if that account is not remembered, it ends on its `WalletConnected`, replacing the session the user left). An `ensureConnected` still waiting for the previous account pulls the connection back to it after a follow, as it does under `useCurrentAccount`. It does not follow while a resting `addressUnavailable` is shown: an `ensureConnected` is waiting for another account, and that is the app's question to answer.
+- **Only while the wallet offers the account.** If the wallet has locked or moved away from it (`wallet.status` is not `connected`), the wallet is asked, as without the option.
+- **Wallet sign-ins only.** The hosted mechanisms (email, social, mnemonic) sign in through a popup, not a wallet signature, and are not remembered.
+- **Per connection.** Two connections in the same page remember separately.
+
+It is off by default because it keeps an account's signer private key and data secret in memory after the user cancelled or switched away from it, and because it changes when a wallet is asked to sign and when the flow stops for the app, which an app's flow or tests may rely on.
 
 ## Signing for another origin
 
