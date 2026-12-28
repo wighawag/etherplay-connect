@@ -283,7 +283,7 @@ describe('signing in through the system browser', () => {
 		}
 	});
 
-	it('connection: storage that throws does not stop it from being made', () => {
+	it('storage that throws does not stop a launcher from resuming', () => {
 		const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('blocked');
 		});

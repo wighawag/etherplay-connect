@@ -4350,6 +4350,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			setError({message: `failed to get wallet ${walletName}`, reason: 'failed'});
 			return;
 		}
+		systemBrowserLauncher?.abandon();
 		// Clear old wallet watchers if switching from a previously chosen/connected wallet.
 		// The provider is deliberately left on the wrapper until the new one replaces it
 		// (below or, on failure, via setConnectionFailure's teardown), so reads do not flap
