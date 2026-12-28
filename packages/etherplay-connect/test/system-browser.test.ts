@@ -12,6 +12,7 @@ import {
 } from '@etherplay/connect-core';
 import {createSystemBrowserLauncher} from '../src/system-browser.js';
 import {createConnection, type Connection} from '../src/index.js';
+import {hostedAccount} from './fixtures/current-accounts.js';
 
 const chainInfo = {
 	id: 1,
@@ -153,7 +154,7 @@ describe('signing in through the system browser', () => {
 		const answer = await answerAs(publicKey, id, {result: {address: '0x1'}});
 		restarted.deliver(answer);
 		restarted.deliver(answer);
-		await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith({address: '0x1'}, 'context'));
+		await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith({address: '0x1'}, 'context', expect.any(Function)));
 		expect(onAnswer).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem('attempt')).toBeNull();
 		expect(restarted.listeners.size).toBe(0);
@@ -210,6 +211,91 @@ describe('signing in through the system browser', () => {
 		expect(state.step).toBe('Idle');
 		expect('signInUrl' in state).toBe(false);
 		expect(fake.listeners.size).toBe(0);
+	});
+
+	describe('connection: an answer that arrives after a restart', () => {
+		const settings = {walletHost: 'https://wallet.example.com', chainInfo, targetStep: 'SignedIn'} as const;
+		const email = {type: 'email', email: undefined, mode: 'otp'} as const;
+
+		/** An app killed while its user was in the browser, started again. */
+		async function restarted() {
+			const before = fakeBrowser();
+			createConnection({...settings, autoConnect: false, systemBrowser: before.browser}).connect(email);
+			await vi.waitFor(() => expect(before.opened.length).toBe(1));
+			const {searchParams} = before.opened[0];
+			const answer = await answerAs(searchParams.get('domain-redirect-public-key')!, searchParams.get('id')!, {
+				result: await hostedAccount(PAGE_ORIGIN),
+			});
+			const fake = fakeBrowser();
+			const connection = createConnection({...settings, systemBrowser: fake.browser});
+			let state!: Connection<any>;
+			connection.subscribe((v) => (state = v));
+			return {fake, connection, answer, now: () => state};
+		}
+
+		it('signs in, and is stored like any other', async () => {
+			const {fake, answer, now} = await restarted();
+			fake.deliver(answer);
+			await vi.waitFor(() => expect(now()).toMatchObject({step: 'SignedIn', mechanism: {type: 'email'}}));
+			expect(localStorage.getItem('__origin_account')).toBeTruthy();
+			expect(localStorage.getItem('__system_browser_attempt')).toBeNull();
+		});
+
+		it('replaces an account that was only restored from storage', async () => {
+			const old = {...(await hostedAccount(PAGE_ORIGIN)), mechanismUsed: {type: 'mnemonic'}, savedDelegations: []};
+			localStorage.setItem('__origin_account', JSON.stringify(old));
+			sessionStorage.setItem('__origin_account', JSON.stringify(old));
+			const {fake, answer, now} = await restarted();
+			await vi.waitFor(() => expect(now()).toMatchObject({step: 'SignedIn', mechanism: {type: 'mnemonic'}}));
+			fake.deliver(answer);
+			await vi.waitFor(() => expect(now()).toMatchObject({step: 'SignedIn', mechanism: {type: 'email'}}));
+		});
+
+		it('ends the picker, which decided nothing', async () => {
+			const {fake, connection, answer, now} = await restarted();
+			await connection.connect();
+			expect(now().step).toBe('MechanismToChoose');
+			fake.deliver(answer);
+			await vi.waitFor(() => expect(now().step).toBe('SignedIn'));
+		});
+
+		for (const [what, act] of [
+			['disconnected', (c: any) => c.disconnect()],
+			['cancelled', (c: any) => c.cancel()],
+			['chose a wallet', (c: any) => void c.connect({type: 'wallet', name: 'none'}).catch(() => {})],
+		] as const) {
+			it(`signs nobody in once the user ${what}, before it or while it is checked`, async () => {
+				for (const deliverFirst of [false, true]) {
+					localStorage.clear();
+					sessionStorage.clear();
+					const {fake, connection, answer, now} = await restarted();
+					if (deliverFirst) {
+						fake.deliver(answer);
+					}
+					act(connection);
+					fake.deliver(answer);
+					await new Promise((r) => setTimeout(r, 50));
+					expect(now().step).not.toBe('SignedIn');
+					expect(localStorage.getItem('__system_browser_attempt')).toBeNull();
+					expect(fake.listeners.size).toBe(0);
+				}
+			});
+		}
+	});
+
+	it('connection: storage that throws does not stop it from being made', () => {
+		const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+		const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+		try {
+			createSystemBrowserLauncher(fakeBrowser().browser, 'attempt').resume(() => {});
+		} finally {
+			get.mockRestore();
+			remove.mockRestore();
+		}
 	});
 
 	it('connection: each attempt has its own link, there before the browser has opened', async () => {

@@ -403,8 +403,27 @@ const hasSigner = connection.targetStep === 'SignedIn';
 | `useCurrentAccount`                       | `'always' \| 'whenSingle'`                          | No          | Always use current wallet account                                                                                                                                                                                                 |
 | `prioritizeWalletProvider`                | `boolean`                                           | No          | Prioritize wallet for RPC calls                                                                                                                                                                                                   |
 | `requestsPerSecond`                       | `number`                                            | No          | Rate limit for RPC requests                                                                                                                                                                                                       |
+| `systemBrowser`                           | `SystemBrowser`                                     | No          | For an app packaged in a WebView: run hosted sign-ins in the user's own browser; see [Packaged apps](#packaged-apps)                                                                                                              |
 | `storagePrefix`                           | `string`                                            | No          | Namespace this connection's persisted state (default: `''`)                                                                                                                                                                       |
 | `rememberSignedInAccounts`                | `boolean`                                           | No          | `SignedIn` targets: sign an account in again, within the same tab, with no signature and no confirm step (default: `false`); see [Remembering sign-ins within a tab](#remembering-sign-ins-within-a-tab)                          |
+
+## Packaged apps
+
+A WebView has no usable popup, and identity providers refuse embedded views. With `systemBrowser`, the wallet host opens in the user's own browser instead and its answer comes back encrypted through `_etherplay_accounts.html`, which must be at the root of the origin it returns to. The shell provides the object (`systemBrowser()` of `@pagurus/client`, or your own `{open, onReturn, returnOrigin?}`):
+
+```typescript
+const connection = createConnection({
+	walletHost: 'https://accounts.example',
+	chainInfo,
+	systemBrowser: systemBrowser(), // undefined on the website: ordinary popups
+	signingOrigin: 'https://game.example', // the website whose accounts the app uses
+});
+```
+
+- **With an app link** (`returnOrigin`, Android): the system opens the app for the website's own address, so the app asks as the website and the wallet host needs no entry for it.
+- **Over loopback** (no `returnOrigin`): the page's own `http://127.0.0.1:<port>` asks for the website's account, which the website's entry at the wallet host must allow. Weigh that before adding one: any local program that takes the port can then ask too, with only the approval prompt in the way.
+
+While `step` is `PopupLaunched`, `signInUrl` is the page that was opened. Offer it as "copy the link" for a user whose wallet is in another browser **of the same device**; the answer comes back by itself. The browser tab cannot be watched, so `popupClosed` stays `false` until the end: show a cancel button. An answer that arrives after the app was restarted still signs in, unless the user has since connected another way, cancelled or disconnected.
 
 ## Remembering sign-ins within a tab
 

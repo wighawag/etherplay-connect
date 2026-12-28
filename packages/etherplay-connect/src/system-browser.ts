@@ -101,6 +101,9 @@ async function decryptAnswer<T>(
  */
 export function createSystemBrowserLauncher<T, C>(browser: SystemBrowser, storageKey: string) {
 	let replaceCurrent: ((error: Error) => void) | undefined;
+	// Bumped by `abandon`: what was started before it is neither stored nor resumed any more.
+	let generation = 0;
+	let stopResuming: (() => void) | undefined;
 
 	function pending(): Attempt<C> | undefined {
 		try {
@@ -111,14 +114,26 @@ export function createSystemBrowserLauncher<T, C>(browser: SystemBrowser, storag
 		}
 	}
 
+	function discard() {
+		try {
+			localStorage.removeItem(storageKey);
+		} catch {
+			// No storage (blocked, or not a browser): nothing was kept either.
+		}
+	}
+
 	function forget(id: string) {
 		if (pending()?.id === id) {
-			localStorage.removeItem(storageKey);
+			discard();
 		}
 	}
 
 	async function remember(id: string, key: CryptoKey, context: C) {
+		const rememberedIn = generation;
 		const privateKey = await window.crypto.subtle.exportKey('jwk', key);
+		if (rememberedIn !== generation) {
+			return;
+		}
 		try {
 			localStorage.setItem(storageKey, JSON.stringify({id, privateKey, at: Date.now(), context}));
 		} catch (err) {
@@ -230,13 +245,20 @@ export function createSystemBrowserLauncher<T, C>(browser: SystemBrowser, storag
 	 *
 	 * Nothing is shown meanwhile: the user may never come back to it, and an app that opened on
 	 * "waiting for your browser" an hour later would be wrong more often than right.
+	 *
+	 * `stillWanted` is for an `onAnswer` that awaits: false once `abandon` was called.
 	 */
-	function resume(onAnswer: (result: T, context: C) => void) {
-		const attempt = pending();
-		if (!attempt) {
-			localStorage.removeItem(storageKey);
+	function resume(onAnswer: (result: T, context: C, stillWanted: () => boolean) => void) {
+		if (typeof window === 'undefined') {
 			return;
 		}
+		const attempt = pending();
+		if (!attempt) {
+			discard();
+			return;
+		}
+		const resumedIn = generation;
+		const stillWanted = () => resumedIn === generation;
 		const unsubscribe = browser.onReturn(async (message) => {
 			// A new sign-in replaced it.
 			if (pending()?.id !== attempt.id) {
@@ -255,16 +277,30 @@ export function createSystemBrowserLauncher<T, C>(browser: SystemBrowser, storag
 				['deriveKey'],
 			);
 			const opened = await decryptAnswer<T>(answer, key);
-			if (!opened || pending()?.id !== attempt.id) {
+			if (!opened || !stillWanted() || pending()?.id !== attempt.id) {
 				return;
 			}
 			forget(attempt.id);
 			unsubscribe();
 			if (opened.result) {
-				onAnswer(opened.result, attempt.context);
+				onAnswer(opened.result, attempt.context, stillWanted);
 			}
 		});
+		stopResuming = unsubscribe;
 	}
 
-	return {launchPopup, resume};
+	/**
+	 * The user went on to something else (signed out, cancelled, signs in another way): an attempt
+	 * that is stored must not sign them in later. One this page still waits for is left to its caller.
+	 */
+	function abandon() {
+		generation++;
+		stopResuming?.();
+		stopResuming = undefined;
+		if (typeof window !== 'undefined') {
+			discard();
+		}
+	}
+
+	return {launchPopup, resume, abandon};
 }

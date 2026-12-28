@@ -9,7 +9,10 @@ const errors: {message: string; canClose: boolean}[] = [];
 
 export const source: MessageEventSource | undefined = window.opener || undefined;
 
-if ((!source || window.opener.closed) && navigator.userAgent.includes('MetaMaskMobile')) {
+// A packaged app's sign-in has no opener by design, and its link may well be opened in a wallet's browser.
+const needsOpener = !new URL(location.href).searchParams.has('system-browser');
+
+if (needsOpener && (!source || window.opener.closed) && navigator.userAgent.includes('MetaMaskMobile')) {
 	errors.push({
 		message: 'MetaMask Mobile does not seem to support popup, required for authentication.',
 		canClose: false,

@@ -945,6 +945,10 @@ const WALLET_HOST_WITHOUT_DATA_SECRET_MESSAGE =
 	'the wallet host is out of date: it returned an account without a data secret, sign-in refused';
 
 function reasonForHostRefusal(refusal: {type?: string} | undefined): ConnectionFailureReason {
+	if (refusal?.type === 'system-browser-unavailable') {
+		// Local: the host was never reached.
+		return 'failed';
+	}
 	return refusal?.type === 'cross-origin-blocked' ? 'cross-origin-blocked' : 'host-refused';
 }
 
@@ -1296,7 +1300,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	 * button: an answer from any browser of the device comes back the same way.
 	 *
 	 * An answer that arrives after the app was restarted still signs in: the store goes to `SignedIn`,
-	 * unless the user signed in otherwise meanwhile.
+	 * in place of an account restored from storage, unless the user has meanwhile chosen another way
+	 * to connect, cancelled or disconnected.
 	 */
 	systemBrowser?: SystemBrowser;
 	// Namespace this connection's persisted state (both `localStorage` and `sessionStorage`).
@@ -2489,6 +2494,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if ($connection.step !== 'WalletConnected' && $connection.step !== 'WaitingForSignature') {
 			throw new Error(`invalid step: ${$connection.step}, needs to be WalletConnected`);
 		}
+		systemBrowserLauncher?.abandon();
 		// The sign-in's own choice, when it makes one, for this sign-in only: without it, whatever the
 		// last `connect()` set (after an auto-connect on load, no choice at all). Kept out of `remember`
 		// so a sign-in that fails leaves the next one to the connect's choice, not to this one.
@@ -3073,6 +3079,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if (!internal?.followsRemembered) {
 			remember = !(options?.doNotStoreLocally || false);
 			connectSaidDoNotStore = options?.doNotStoreLocally === true;
+			// Another way in was chosen. A bare connect only shows the picker, which an answer still ends.
+			if (mechanism) {
+				systemBrowserLauncher?.abandon();
+			}
 		}
 		// It follows the wallet's current account the way `useCurrentAccount` does: if the user has moved
 		// on again before the accounts are read, to whatever the wallet is on, never to a picker that would
@@ -4281,6 +4291,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	function disconnect() {
+		systemBrowserLauncher?.abandon();
 		// An explicit disconnect forgets the account it disconnects, in memory too. See
 		// `rememberSignedInAccounts`.
 		const disconnecting =
@@ -4556,6 +4567,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 
 	function cancel() {
 		popup?.cancel();
+		systemBrowserLauncher?.abandon();
 		deleteLastWallet();
 		// Landing on Idle drops the wallet from the state, and `set` tears it down with it.
 		set({step: 'Idle', wallet: undefined, loading: false, wallets: $connection.wallets});
@@ -5141,10 +5153,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			}),
 	};
 
-	systemBrowserLauncher?.resume(async (result, context) => {
-		// The same checks as the attempt it finishes, see `connect`.
+	systemBrowserLauncher?.resume(async (result, context, stillWanted) => {
+		// The same checks as the attempt it finishes, see `connect`. An account that is signed in here was
+		// only restored from storage: the user asked for this one after it, and anything they asked for
+		// since has abandoned this.
 		const account = withoutEntropyKey(result);
-		if (!(await isCurrentOriginAccount(account, {publicationRequired: true})) || $connection.step === 'SignedIn') {
+		if (!(await isCurrentOriginAccount(account, {publicationRequired: true})) || !stillWanted()) {
 			return;
 		}
 		set({

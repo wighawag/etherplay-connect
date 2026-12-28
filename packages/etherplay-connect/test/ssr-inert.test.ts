@@ -165,6 +165,21 @@ describe('SSR / construction inertness (no DOM globals)', () => {
 		assertNoDomGlobals();
 	});
 
+	it('constructs with `systemBrowser` without throwing or touching storage', () => {
+		assertNoDomGlobals();
+		const local = installStorageTripwire('localStorage');
+		try {
+			constructSafely({
+				chainInfo,
+				walletHost: 'https://wallet.example.com',
+				systemBrowser: {open: async () => {}, onReturn: () => () => {}},
+			});
+			expect(local.wasAccessed()).toBe(false);
+		} finally {
+			local.cleanup();
+		}
+	});
+
 	it('constructs `targetStep: "WalletConnected"` without throwing, touching storage, or leaving timers', () => {
 		assertNoDomGlobals();
 

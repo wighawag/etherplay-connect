@@ -342,8 +342,17 @@
 				return;
 			}
 			outcomeDelivered = true;
-			const result = await buildResult($authProvider.account);
-			await encryptAndRedirect(from.systemBrowser ? {result} : result, from.domainRedirectPublicKey, from.windowOrigin, from.requestID);
+			try {
+				const result = await buildResult($authProvider.account);
+				await encryptAndRedirect(
+					from.systemBrowser ? {result} : result,
+					from.domainRedirectPublicKey,
+					from.windowOrigin,
+					from.requestID,
+				);
+			} catch (err) {
+				couldNotReturn(err);
+			}
 		} else {
 			// No opener and no bridge configured: keep existing behavior
 			// (will surface the closed-popup UX on the parent side).
@@ -431,6 +440,12 @@
 	// hears contradicts the true one.
 	let resultPosted = false;
 	let outcomeDelivered = false;
+	let deliveryError = $state<string | undefined>(undefined);
+	function couldNotReturn(err: unknown) {
+		console.error('could not return to the app', err);
+		outcomeDelivered = false;
+		deliveryError = 'Could not return to the app. Close this page and try again from the app.';
+	}
 	async function postResultIfNotAlreadyPosted(closeWindow = false) {
 		if (!from.source) {
 			throw new Error(`no source`);
@@ -488,7 +503,7 @@
 					from.domainRedirectPublicKey,
 					from.windowOrigin,
 					from.requestID,
-				).catch(console.error);
+				).catch(couldNotReturn);
 				return;
 			}
 			window.close();
@@ -513,7 +528,7 @@
 <div class="relative min-h-dvh w-full">
 	<!-- TODO -->
 	<!-- {#if $authProvider?.error && !$authProvider.error.delay} -->
-	{#if $authProvider.error}
+	{#if $authProvider.error || deliveryError}
 		<!--
 			Laid OVER the screen rather than pushing it down: an error arrives while the keyboard may be
 			up (a rejected code), and moving the input under the keyboard is what the layout avoids.
@@ -521,7 +536,7 @@
 		<div class="fixed inset-x-0 top-0 z-50 mx-auto w-full max-w-sm p-3">
 			<Alert.Root variant="destructive" class="shadow-lg">
 				<TriangleAlertIcon />
-				<Alert.Description>{$authProvider.error.message}</Alert.Description>
+				<Alert.Description>{$authProvider.error?.message ?? deliveryError}</Alert.Description>
 				<!-- {#if !$authProvider.error.timeout}
 					<button onclick={() => acknowledgeError()} id="error-acknowledge">ok</button>
 				{/if} -->
