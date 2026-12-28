@@ -18,4 +18,9 @@ Releases go through changesets and the `release` GitHub workflow (`.github/workf
 
 A merge made through the API with the default token does not trigger `on: push`; if no "Version Packages" PR (or publish) follows a merge, run the `release` workflow by hand (`gh workflow run release.yml`).
 
+Deployments (Vercel, on every push to `main`; a pull request gets previews of both):
+
+- `accounts.etherplay.io`, the wallet host, built with `pnpm build-and-merge` (`web/dist`). Merging to `main` changes the live sign-in, so a change to `web/`, `connect-core` or `openfort` is tried on the preview first, a real Google sign-in included. Nothing but the host is served from that origin: a script hole in anything beside it is a hole in the accounts.
+- `connect-demo.etherplay.io`, the demo, built with `pnpm build:demo` (`demoes/sveltekit/build`) and `PUBLIC_WALLET_HOST=https://accounts.etherplay.io`.
+
 Consumers: jolly-roger and the template-commit-reveal family depend on @etherplay/connect. Bump them only when they need the change.
