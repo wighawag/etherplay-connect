@@ -25,6 +25,29 @@ describe('what a link can make the login page do', () => {
 		expect((window as any).authProvider).toBeDefined();
 	});
 
+	it("asks a packaged app's user before leaving for the identity provider, and nobody else", async () => {
+		const oauth = {
+			type: 'oauth',
+			'oauth-provider': 'google',
+			'oauth-redirection': 'true',
+			'account-type': 'ethereum',
+			id: '1',
+			origin: 'http://localhost:5173',
+		};
+		for (const [extra, asked] of [
+			[{'system-browser': 'loopback'}, true],
+			[{'system-browser': 'app-link'}, true],
+			[{'system-browser': 'app-link', 'oauth-callback': 'true'}, false],
+			[{'system-browser': 'nonsense'}, false],
+			[{}, false],
+		] as const) {
+			window.history.replaceState({}, '', `/login/?${new URLSearchParams({...oauth, ...extra})}`);
+			vi.resetModules();
+			const {fromProps} = await import('../login/src/lib/state');
+			expect(!!fromProps?.startOAuth, JSON.stringify(extra)).toBe(asked);
+		}
+	});
+
 	it('builds with the plugin that removes the debug loader', () => {
 		const {plugins} = (viteConfig as any)({mode: 'production', command: 'build'});
 		expect(plugins.flat().map((p: any) => p?.name)).toContain('etherplay-strip-debug-loader');

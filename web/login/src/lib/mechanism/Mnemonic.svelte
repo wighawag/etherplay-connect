@@ -5,6 +5,7 @@
 	import type {ApprovalUI} from '../approval';
 	import AfterSignIn from '../ui/AfterSignIn.svelte';
 	import Heading from '../ui/Heading.svelte';
+	import CopyLink from '../ui/CopyLink.svelte';
 	import Screen from '../ui/Screen.svelte';
 	import Waiting from '../ui/Waiting.svelte';
 
@@ -14,12 +15,15 @@
 		continueAfterLogin,
 		goingToRedirect,
 		cancel,
+		canCopyLink = false,
 	}: {
 		authProvider: AuthProvider;
 		approval: ApprovalUI;
 		continueAfterLogin?: () => void;
 		goingToRedirect?: boolean;
 		cancel: (error?: {message: string; cause?: any}) => void;
+		/** this page was opened by a packaged app, whose user may prefer another browser */
+		canCopyLink?: boolean;
 	} = $props();
 
 	async function pickAccount(index: number) {
@@ -45,6 +49,9 @@
 				</Button>
 			{/each}
 		</div>
+		{#if canCopyLink}
+			<CopyLink />
+		{/if}
 	</Screen>
 {:else if $authProvider.step === 'SignedIn'}
 	<AfterSignIn {approval} {continueAfterLogin} {goingToRedirect} {cancel} />

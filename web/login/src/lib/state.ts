@@ -168,6 +168,7 @@ let fromProps:
 			requestID: string;
 			domainRedirectPublicKey?: string;
 			systemBrowser?: 'loopback' | 'app-link';
+			startOAuth?: {provider: OauthMechanism['provider']; start: () => void};
 			canCloseAutomatically: boolean;
 	  }
 	| undefined;
@@ -226,6 +227,16 @@ if (errors.length == 0 && windowOrigin && requestID && mechanism && accountType 
 
 	const initialisingAuthProvider = authProviderToUse.init();
 
+	// A packaged app's user may want another browser than the default one, and going straight to the
+	// identity provider would take this page's address, which is the link they need, off the screen.
+	// So they are asked first. An ordinary website's popup goes straight on.
+	let userContinued: Promise<void> | undefined;
+	let startOAuth: {provider: OauthMechanism['provider']; start: () => void} | undefined;
+	if (systemBrowser && mechanism.type === 'oauth' && !isCallback) {
+		const {provider} = mechanism;
+		userContinued = new Promise((resolve) => (startOAuth = {provider, start: resolve}));
+	}
+
 	const authProviderConnecting = isCallback
 		? initialisingAuthProvider.then(() =>
 				authProviderToUse.confirmOAuth(mechanism as OauthMechanism, searchParams, {
@@ -234,9 +245,11 @@ if (errors.length == 0 && windowOrigin && requestID && mechanism && accountType 
 					id: requestID,
 				}),
 			)
-		: initialisingAuthProvider.then(() =>
-				authProviderToUse.connect(mechanism, {windowOrigin, signingOrigin: signingOriginToUse, id: requestID}),
-			);
+		: initialisingAuthProvider
+				.then(() => userContinued)
+				.then(() =>
+					authProviderToUse.connect(mechanism, {windowOrigin, signingOrigin: signingOriginToUse, id: requestID}),
+				);
 
 	authProviderConnecting.catch(console.error);
 
@@ -249,6 +262,7 @@ if (errors.length == 0 && windowOrigin && requestID && mechanism && accountType 
 		requestID: requestID,
 		domainRedirectPublicKey,
 		systemBrowser,
+		startOAuth,
 		canCloseAutomatically,
 	};
 

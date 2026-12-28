@@ -4,6 +4,8 @@
 	import {Spinner} from '$lib/shadcn/ui/spinner/index.js';
 	import type {ApprovalUI} from '../approval';
 	import AfterSignIn from '../ui/AfterSignIn.svelte';
+	import ProviderLogo from '../ui/ProviderLogo.svelte';
+	import {nameOfProvider} from '../ui/provider-name';
 	import Screen from '../ui/Screen.svelte';
 	import {BIG} from '../ui/sizes';
 
@@ -27,40 +29,12 @@
 			: ({id: 'auth0', connection: 'unknown'} as const), // TODO ?
 	);
 
-	let providerName = $derived(
-		provider.id === 'google'
-			? 'Google'
-			: provider.id === 'facebook'
-				? 'Facebook'
-				: 'connection' in provider && provider.connection === 'twitter'
-					? 'X'
-					: 'connection' in provider
-						? provider.connection
-						: provider.id,
-	);
+	let providerName = $derived(nameOfProvider(provider));
 </script>
 
 {#snippet logo(animated: boolean)}
 	<div class="flex flex-col items-center gap-5">
-		<div class="flex size-24 items-center justify-center rounded-3xl border bg-card p-5 shadow-sm">
-			{#if provider?.id == 'google'}
-				<img src="/google_logo.png" alt="Google Logo" class="size-full object-contain" class:animate-pulse={animated} />
-			{:else if provider?.id == 'facebook'}
-				<img
-					src="/Facebook_Logo_Primary.png"
-					alt="Facebook Logo"
-					class="size-full object-contain"
-					class:animate-pulse={animated}
-				/>
-			{:else if 'connection' in provider && provider.connection === 'twitter'}
-				<picture class="size-full">
-					<source srcset="/x-logo-white.png" media="(prefers-color-scheme: dark)" />
-					<img alt="X Logo" src="/x-logo-black.png" class="size-full object-contain" class:animate-pulse={animated} />
-				</picture>
-			{:else}
-				<span class="text-center text-sm font-medium break-all">{providerName}</span>
-			{/if}
-		</div>
+		<ProviderLogo {provider} {animated} />
 		{#if animated}
 			<div class="flex items-center gap-2 text-sm text-muted-foreground">
 				<Spinner />
