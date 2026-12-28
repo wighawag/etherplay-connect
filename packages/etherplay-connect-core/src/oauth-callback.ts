@@ -1,4 +1,5 @@
 import type {Redirection} from './types.js';
+import {OAUTH_STATE_PARAM} from './oauth-state.js';
 
 /**
  * WHAT THE POPUP MUST STILL KNOW WHEN IT COMES BACK FROM AN OAUTH PROVIDER.
@@ -55,6 +56,8 @@ export function buildOAuthCallbackUrl(options: {
 	connection?: string;
 	/** the popup URL as it stands right now, which is where the carried parameters come from */
 	current: URLSearchParams;
+	/** from `startOAuthState`: required, because a callback without it is refused */
+	state: string;
 }): string {
 	const params = new URLSearchParams({
 		'oauth-callback': 'true',
@@ -64,6 +67,7 @@ export function buildOAuthCallbackUrl(options: {
 		signingOrigin: options.redirection.signingOrigin,
 		id: options.redirection.id,
 		'oauth-provider': options.provider,
+		[OAUTH_STATE_PARAM]: options.state,
 	});
 
 	if (options.connection) {
