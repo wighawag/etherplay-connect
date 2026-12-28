@@ -1,5 +1,13 @@
 # @etherplay/openfort
 
+## 0.5.13
+
+### Patch Changes
+
+- ed38b18: The wallet host refuses an OAuth callback for a sign-in that was not started in the same browser. `buildOAuthCallbackUrl` takes the `state` from the new `startOAuthState`, and a callback is checked with `isOAuthStateKnown`.
+- Updated dependencies [ed38b18]
+  - @etherplay/connect-core@0.11.0
+
 ## 0.5.12
 
 ### Patch Changes
