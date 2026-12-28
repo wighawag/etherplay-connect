@@ -328,7 +328,8 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 
 		// Before the credentials are stored: they are whoever's made the link, see `startOAuthState`.
 		if (!isOAuthStateKnown(searchParams.get(OAUTH_STATE_PARAM))) {
-			const message = 'This sign-in was not started in this browser. Close this window and sign in again.';
+			const message =
+				'This sign-in was not started in this browser, or took too long. Close this window and sign in again.';
 			store.update((currentState) => ({...currentState, error: {message}}));
 			throw new Error(message);
 		}

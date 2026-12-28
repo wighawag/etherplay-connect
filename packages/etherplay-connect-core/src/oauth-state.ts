@@ -35,8 +35,8 @@ function read(storage: StateStorage, now: number): Started[] {
 		(entry): entry is Started =>
 			typeof entry?.state === 'string' &&
 			typeof entry.at === 'number' &&
-			entry.at <= now &&
-			now - entry.at < LIFETIME_MS,
+			// either way, so that a clock corrected meanwhile refuses nobody
+			Math.abs(now - entry.at) < LIFETIME_MS,
 	);
 }
 

@@ -25,6 +25,10 @@ describe('the state of an OAuth sign-in', () => {
 		}
 	});
 
+	it('survives the clock being set back a little', () => {
+		expect(isOAuthStateKnown(startOAuthState(storage, 5000), storage, 1000)).toBe(true);
+	});
+
 	it('expires', () => {
 		const state = startOAuthState(storage, 0);
 		expect(isOAuthStateKnown(state, storage, HOUR - 1)).toBe(true);

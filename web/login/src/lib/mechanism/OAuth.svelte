@@ -72,7 +72,8 @@
 
 {#if $authProvider.step === 'Idle' || $authProvider.step === 'Initialising' || $authProvider.step === 'Initialised' || $authProvider.step === 'InitialisingMechanism' || $authProvider.step === 'MechanismToChoose' || $authProvider.step === 'MechanismChosen' || $authProvider.step === 'GeneratingAccount' || $authProvider.step === 'WaitingForOAuthResponse' || $authProvider.step === 'InitializingOAuthPopup'}
 	<Screen center>
-		{@render logo(true)}
+		<!-- nothing is being waited for once it failed: the banner says why -->
+		{@render logo(!$authProvider.error)}
 	</Screen>
 {:else if $authProvider.step === 'ConfirmOAuth'}
 	<Screen center>
