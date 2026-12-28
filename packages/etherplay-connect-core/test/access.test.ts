@@ -10,6 +10,7 @@ import {
 	originApprovalRequired,
 	requiresSecondConfirmation,
 	resolveAccess,
+	webOrigin,
 	type AccessDecision,
 	type CrossOriginConsent,
 } from '../src/access.js';
@@ -401,5 +402,32 @@ describe('describeOriginMismatch', () => {
 		expect(describeOriginMismatch('http://localhost:5174', 'http://localhost:5173')?.message).toContain(
 			'exactly the origin it is served from',
 		);
+	});
+});
+
+describe('webOrigin', () => {
+	it.each(['https://game.example', 'http://127.0.0.1:18987', 'http://localhost:5173', 'http://[::1]:5173'])(
+		'accepts %s',
+		(origin) => {
+			expect(webOrigin(origin)).toBe(origin);
+		},
+	);
+
+	it('normalises spelling only', () => {
+		expect(webOrigin('HTTPS://Game.Example/')).toBe('https://game.example');
+	});
+
+	// The wallet host NAVIGATES to this value: the first one ran as a script on the host's own origin.
+	it.each([
+		'javascript:alert(1)//',
+		'data:text/html,hi',
+		'https://game.example/path',
+		'https://game.example@evil.example',
+		'//evil.example',
+		'null',
+		'',
+		undefined,
+	])('refuses %s', (origin) => {
+		expect(webOrigin(origin)).toBeUndefined();
 	});
 });

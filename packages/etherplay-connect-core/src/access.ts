@@ -97,6 +97,29 @@ export function normalizeOrigin(origin: string): string {
 }
 
 /**
+ * `origin` if it is exactly a web origin (http or https, nothing after the host and port).
+ *
+ * THE HOST NAVIGATES TO THE CLAIMED ORIGIN when it delivers through the redirect bridge, and that
+ * claim is a query parameter. Unchecked, `javascript:...` there is a script running on the host's
+ * own origin, next to the accounts.
+ */
+export function webOrigin(origin: string | null | undefined): string | undefined {
+	if (!origin) {
+		return undefined;
+	}
+	let url: URL;
+	try {
+		url = new URL(origin);
+	} catch {
+		return undefined;
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+		return undefined;
+	}
+	return url.origin === normalizeOrigin(origin) ? url.origin : undefined;
+}
+
+/**
  * One entry of a table keyed by origin, matched with only SPELLING normalised.
  *
  * Here rather than in the host that holds the table, because it is MATCHING: which key answers for

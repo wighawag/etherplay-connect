@@ -24,6 +24,7 @@
 		confirmAccess,
 		confirmationsRequired as confirmationsRequiredFor,
 		crossOriginBlockedError,
+		webOrigin,
 	} from '@etherplay/connect-core';
 	import type {
 		AccessDecision,
@@ -247,8 +248,14 @@
 		}
 		const query = bridgeParams.toString() ? `?${bridgeParams.toString()}` : '';
 
+		// `state.ts` already refused anything else; asserted again where it would be executed.
+		const target = webOrigin(parentOrigin);
+		if (!target) {
+			throw new Error(`invalid origin`);
+		}
+
 		window.location.href =
-			`${parentOrigin}/_etherplay_accounts.html${query}` +
+			`${target}/_etherplay_accounts.html${query}` +
 			`#data=${encodeURIComponent(dataB64)}` +
 			`&iv=${encodeURIComponent(ivB64)}` +
 			`&pubKey=${encodeURIComponent(ephPubB64)}` +
