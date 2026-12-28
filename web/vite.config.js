@@ -4,6 +4,7 @@ import {defineConfig} from 'vite';
 import {nodePolyfills} from 'vite-plugin-node-polyfills'; // required by oauth login (google) due to error: `Buffer is not defined`
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
+import {stripDebugLoader} from './debug-loader.js';
 
 /**
  * WHICH OF THE TWO BUILDS THIS IS, stated in a file rather than left to be inferred.
@@ -32,7 +33,7 @@ function buildInfo(mode) {
 }
 
 export default defineConfig(({mode}) => ({
-	plugins: [svelte(), tailwindcss(), nodePolyfills(), sri(), buildInfo(mode)],
+	plugins: [stripDebugLoader(mode), svelte(), tailwindcss(), nodePolyfills(), sri(), buildInfo(mode)],
 	resolve: {
 		alias: {
 			// shadcn-svelte generates `$lib/...` imports; the popup's lib lives under login/.

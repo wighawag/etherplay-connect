@@ -1,5 +1,5 @@
 import type {AuthMechanism, AuthProvider, OauthMechanism, PermissionRequest} from '@etherplay/connect-core';
-import {parsePermissionRequests} from '@etherplay/connect-core';
+import {parsePermissionRequests, webOrigin} from '@etherplay/connect-core';
 import {createAuthProvider} from './handler';
 import {EthereumAccountGenerator} from '@etherplay/wallet-connector-ethereum';
 import {hostConfig} from './config';
@@ -93,6 +93,11 @@ const hostedAuthProviderType = searchParams.get('provider') || hostConfig().host
 
 // debug flag that for example stop the popup for auto closing so we can inspect the console logs
 export const debug = searchParams.get('debug');
+
+// Refused before sign-in starts: the redirect bridge navigates to this value.
+if (windowOrigin && !webOrigin(windowOrigin)) {
+	errors.push({message: `invalid origin`, canClose: true});
+}
 
 console.log({
 	source,
