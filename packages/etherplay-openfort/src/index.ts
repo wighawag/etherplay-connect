@@ -8,11 +8,14 @@ import {
 	deriveEtherplayAccount,
 	EmailMechanism,
 	fromSignatureToKey,
+	isOAuthStateKnown,
 	localKeyMessage,
+	OAUTH_STATE_PARAM,
 	OauthMechanism,
 	originApprovalRequired,
 	type OriginContext,
 	Redirection,
+	startOAuthState,
 } from '@etherplay/connect-core';
 import {writable, get} from 'sveltore';
 import {
@@ -233,6 +236,7 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 					provider: authProviderId,
 					connection: auth0Connection,
 					current: currentURL.searchParams,
+					state: startOAuthState(),
 				});
 
 				// Presence, not value: `?debug` and `?debug=1` both mean debug, as they always did here.
@@ -321,6 +325,13 @@ export function createOpenfortProvider(settings: OpenfortSettings): AuthProvider
 		const user_id = searchParams.get('user_id');
 
 		store.set({step: 'WaitingForOAuthResponse', mechanism});
+
+		// Before the credentials are stored: they are whoever's made the link, see `startOAuthState`.
+		if (!isOAuthStateKnown(searchParams.get(OAUTH_STATE_PARAM))) {
+			const message = 'This sign-in was not started in this browser. Close this window and sign in again.';
+			store.update((currentState) => ({...currentState, error: {message}}));
+			throw new Error(message);
+		}
 
 		try {
 			// Extract token and user_id from current URL

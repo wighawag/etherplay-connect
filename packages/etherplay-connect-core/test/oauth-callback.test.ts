@@ -15,6 +15,7 @@ function callbackParams(current: string, overrides?: {connection?: string}) {
 		provider: 'google',
 		connection: overrides?.connection,
 		current: new URLSearchParams(current),
+		state: 'abc',
 	});
 	return new URL(url).searchParams;
 }
@@ -47,6 +48,7 @@ describe('buildOAuthCallbackUrl', () => {
 			signingOrigin: 'https://game.example',
 			id: '42',
 			'oauth-provider': 'google',
+			'oauth-state': 'abc',
 		});
 	});
 
@@ -58,6 +60,7 @@ describe('buildOAuthCallbackUrl', () => {
 			redirection: {windowOrigin: 'http://localhost:5173', signingOrigin: 'https://game.example:8443', id: '7'},
 			provider: 'google',
 			current: new URLSearchParams(),
+			state: 'abc',
 		});
 		const params = new URL(url).searchParams;
 		expect(params.get('origin')).toBe('http://localhost:5173');
@@ -97,6 +100,7 @@ describe('buildOAuthCallbackUrl', () => {
 			redirection: REDIRECTION,
 			provider: 'google',
 			current: new URLSearchParams(current),
+			state: 'abc',
 		});
 		const params = new URL(url).searchParams;
 		CARRIED_THROUGH_OAUTH.forEach((name, index) => {
