@@ -56,6 +56,11 @@ export const oauthRedirection = searchParams.get('oauth-redirection') === 'true'
 export const isCallback = searchParams.get('oauth-callback') === 'true';
 // this allow for encryption to allow the game domain to be intermediary in the popup flow so it can talk to the game
 const domainRedirectPublicKey = searchParams.get('domain-redirect-public-key') || undefined;
+// the app is packaged and this window is the user's own browser: there is no opener, every answer
+// (refusals and cancellations included) goes back encrypted through the app's bridge page
+const systemBrowserParam = searchParams.get('system-browser');
+const systemBrowser =
+	systemBrowserParam === 'loopback' || systemBrowserParam === 'app-link' ? systemBrowserParam : undefined;
 
 // What the app is asking for, beyond access to the account itself. A REQUEST, not a grant: the host
 // decides each entry and enforces its decision by withholding what it did not grant.
@@ -159,6 +164,7 @@ let fromProps:
 			signingOrigin: string;
 			requestID: string;
 			domainRedirectPublicKey?: string;
+			systemBrowser?: 'loopback' | 'app-link';
 			canCloseAutomatically: boolean;
 	  }
 	| undefined;
@@ -239,6 +245,7 @@ if (errors.length == 0 && windowOrigin && requestID && mechanism && accountType 
 		signingOrigin: signingOriginToUse,
 		requestID: requestID,
 		domainRedirectPublicKey,
+		systemBrowser,
 		canCloseAutomatically,
 	};
 

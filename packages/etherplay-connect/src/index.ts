@@ -15,6 +15,7 @@ import {writable} from 'sveltore';
 // services that receive the publication signature run, so keeping only what it accepts is the point.
 import {recoverAccount, type PublicKeySet} from 'delegated-identity';
 import {createPopupLauncher, type PopupPromise} from './popup.js';
+import {createSystemBrowserLauncher, type SystemBrowser} from './system-browser.js';
 import {withTimeout, WalletTimeoutError} from './utils.js';
 import {
 	fromEntropyKeyToMnemonic,
@@ -156,6 +157,8 @@ export type OtherPermissionDeclaration = {
  * through.
  */
 export type PermissionDeclaration = DelegationPermissionDeclaration | OtherPermissionDeclaration;
+
+export type {SystemBrowser};
 
 export type PopupSettings = {
 	walletHost: string;
@@ -1196,6 +1199,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	prioritizeWalletProvider?: boolean;
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
+	systemBrowser?: SystemBrowser;
 	storagePrefix?: string;
 	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', true>;
@@ -1218,6 +1222,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	prioritizeWalletProvider?: boolean;
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
+	systemBrowser?: SystemBrowser;
 	storagePrefix?: string;
 	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', false>;
@@ -1271,6 +1276,20 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	// for the oauth-redirection flow. Requires hosting `_etherplay_accounts.html`
 	// on the parent origin.
 	domainRedirectBridge?: boolean;
+	/**
+	 * Run the hosted sign-ins (email, oauth, mnemonic) in the user's own browser instead of a popup,
+	 * for an app packaged in a WebView. See `SystemBrowser`.
+	 *
+	 * Requires `_etherplay_accounts.html` at the root of the app's origin, and a wallet host that
+	 * knows the `system-browser` parameter: an older one never answers. A packaged app is served from
+	 * a loopback origin, so to get the accounts of its website it sets `signingOrigin` to the
+	 * website's. With an app link (`systemBrowser.returnOrigin`) the app asks as the website and that is
+	 * all; otherwise the website's entry at the wallet host must name the loopback origin.
+	 *
+	 * An answer that arrives after the app was restarted still signs in: the store goes to `SignedIn`,
+	 * unless the user signed in otherwise meanwhile.
+	 */
+	systemBrowser?: SystemBrowser;
 	// Namespace this connection's persisted state (both `localStorage` and `sessionStorage`).
 	// A page may run several connections at once. The typical case is a player connection
 	// (`targetStep: 'SignedIn'`) plus a separate payment connection
@@ -3446,7 +3465,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				let decryptKeyPair: CryptoKeyPair | undefined;
 				let domainRedirectPublicKeyB64: string | undefined;
 				const isOauthRedirection = mechanism.type === 'oauth' && !mechanism.usePopup;
-				if (
+				if (settings.systemBrowser) {
+					// The encrypted return is the ONLY way back here, so failing to set it up is a failure to
+					// sign in rather than a missing fallback.
+					decryptKeyPair = await generateEcdhKeyPair();
+					domainRedirectPublicKeyB64 = await exportPublicKeyB64(decryptKeyPair.publicKey);
+				} else if (
 					settings.domainRedirectBridge &&
 					isOauthRedirection &&
 					typeof window !== 'undefined' &&
@@ -4396,6 +4420,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	const popupLauncher = createPopupLauncher<OriginAccount>();
+	const systemBrowserLauncher = settings.systemBrowser
+		? createSystemBrowserLauncher<OriginAccount, {mechanism: AuthMechanism; remember: boolean}>(
+				settings.systemBrowser,
+				`${storagePrefix}__system_browser_attempt`,
+			)
+		: undefined;
 
 	function connectViaPopup(popupSettings: PopupSettings) {
 		let popupURL = new URL(`${popupSettings.walletHost}/login/`);
@@ -4493,6 +4523,19 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 
 		for (const entryToAdd of entriesToAdd) {
 			popupURL.searchParams.append(entryToAdd[0], entryToAdd[1]);
+		}
+		if (systemBrowserLauncher && popupSettings.decryptKeyPair) {
+			return systemBrowserLauncher.launchPopup(popupURL.toString(), {
+				decryptKeyPair: popupSettings.decryptKeyPair,
+				context: {
+					// Stored, so without the phrase a mnemonic mechanism may carry.
+					mechanism:
+						popupSettings.mechanism.type === 'mnemonic'
+							? {type: 'mnemonic', mnemonic: '', index: undefined}
+							: popupSettings.mechanism,
+					remember,
+				},
+			});
 		}
 		return popupLauncher.launchPopup(popupURL.toString(), {
 			fullWindow,
@@ -5086,6 +5129,24 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				handler(event);
 			}),
 	};
+
+	systemBrowserLauncher?.resume(async (result, context) => {
+		// The same checks as the attempt it finishes, see `connect`.
+		const account = withoutEntropyKey(result);
+		if (!(await isCurrentOriginAccount(account, {publicationRequired: true})) || $connection.step === 'SignedIn') {
+			return;
+		}
+		set({
+			step: 'SignedIn',
+			account,
+			mechanism: context.mechanism,
+			wallets: $connection.wallets,
+			wallet: undefined,
+		});
+		if (context.remember) {
+			saveOriginAccount(account);
+		}
+	});
 
 	return store as ConnectionStore<WalletProviderType, TargetStep, boolean>;
 }

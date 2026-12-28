@@ -57,11 +57,17 @@
 			signingOrigin: string;
 			requestID: string;
 			domainRedirectPublicKey?: string;
+			/** set when this window is the browser of a packaged app, which only the bridge page reaches */
+			systemBrowser?: 'loopback' | 'app-link';
 			canCloseAutomatically: boolean;
 		};
 	} = $props();
 
 	function cancelOnClose() {
+		// A closing page cannot redirect, and the redirect that delivers an answer is itself an unload.
+		if (from.systemBrowser) {
+			return;
+		}
 		_cancel();
 	}
 
@@ -246,6 +252,9 @@
 		if (popupParams.has('forceBroadcastChannel')) {
 			bridgeParams.set('forceBroadcastChannel', popupParams.get('forceBroadcastChannel') || '');
 		}
+		if (from.systemBrowser) {
+			bridgeParams.set('system-browser', from.systemBrowser);
+		}
 		const query = bridgeParams.toString() ? `?${bridgeParams.toString()}` : '';
 
 		// `state.ts` already refused anything else; asserted again where it would be executed.
@@ -329,8 +338,12 @@
 			postResultIfNotAlreadyPosted(from.canCloseAutomatically);
 		} else if (from.domainRedirectPublicKey) {
 			// Opener severed: fall back to the encrypted same-origin bridge.
+			if (outcomeDelivered) {
+				return;
+			}
+			outcomeDelivered = true;
 			const result = await buildResult($authProvider.account);
-			await encryptAndRedirect(result, from.domainRedirectPublicKey, from.windowOrigin, from.requestID);
+			await encryptAndRedirect(from.systemBrowser ? {result} : result, from.domainRedirectPublicKey, from.windowOrigin, from.requestID);
 		} else {
 			// No opener and no bridge configured: keep existing behavior
 			// (will surface the closed-popup UX on the parent side).
@@ -466,12 +479,22 @@
 		if (outcomeDelivered) {
 			return;
 		}
+		const toReport = error || refusal || {message: 'canceled', type: 'cancelation'};
 		if (!from.source) {
+			if (from.systemBrowser && from.domainRedirectPublicKey) {
+				outcomeDelivered = true;
+				encryptAndRedirect(
+					{error: $state.snapshot(toReport)},
+					from.domainRedirectPublicKey,
+					from.windowOrigin,
+					from.requestID,
+				).catch(console.error);
+				return;
+			}
 			window.close();
 			return;
 		}
 		outcomeDelivered = true;
-		const toReport = error || refusal || {message: 'canceled', type: 'cancelation'};
 		if (debug) {
 			console.log('postMessage', {error: toReport, id: from.requestID}, from.windowOrigin);
 		}
@@ -479,6 +502,10 @@
 	}
 	async function cancel(error: any) {
 		_cancel(error);
+		if (from.systemBrowser) {
+			// Leaving through the redirect: closing now would drop the answer.
+			return;
+		}
 		window.close();
 	}
 </script>
