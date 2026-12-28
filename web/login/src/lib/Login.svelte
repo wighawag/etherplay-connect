@@ -4,10 +4,11 @@
 	import Screen from './ui/Screen.svelte';
 	import {onMount} from 'svelte';
 	import OAuth from './mechanism/OAuth.svelte';
+	import StartOAuth from './mechanism/StartOAuth.svelte';
 	import Email from './mechanism/Email.svelte';
 	import Loading from './Loading.svelte';
 	import {debug} from './state';
-	import type {AuthProvider} from '@etherplay/connect-core';
+	import type {AuthProvider, OauthMechanism} from '@etherplay/connect-core';
 	import Mnemonic from './mechanism/Mnemonic.svelte';
 	import {
 		deriveOriginAccount,
@@ -59,9 +60,25 @@
 			domainRedirectPublicKey?: string;
 			/** set when this window is the browser of a packaged app, which only the bridge page reaches */
 			systemBrowser?: 'loopback' | 'app-link';
+			/** set when the user is asked before this page leaves for the identity provider */
+			startOAuth?: {provider: OauthMechanism['provider']; start: () => void};
 			canCloseAutomatically: boolean;
 		};
 	} = $props();
+
+	let oauthStarted = $state(false);
+	function continueToOAuth() {
+		oauthStarted = true;
+		from.startOAuth?.start();
+	}
+
+	// Back from the identity provider, the browser may show this page as it was left, waiting. The user
+	// came back to choose again (or to copy the link), so it starts over.
+	function onPageShow(event: PageTransitionEvent) {
+		if (event.persisted && oauthStarted) {
+			location.reload();
+		}
+	}
 
 	function cancelOnClose() {
 		// A closing page cannot redirect, and the redirect that delivers an answer is itself an unload.
@@ -525,6 +542,8 @@
 	}
 </script>
 
+<svelte:window onpageshow={onPageShow} />
+
 <div class="relative min-h-dvh w-full">
 	<!-- TODO -->
 	<!-- {#if $authProvider?.error && !$authProvider.error.delay} -->
@@ -543,7 +562,9 @@
 			</Alert.Root>
 		</div>
 	{/if}
-	{#if $authProvider.step === 'Initialised' || $authProvider.step === 'Initialising' || $authProvider.step === 'Idle'}
+	{#if from.startOAuth && !oauthStarted}
+		<StartOAuth provider={from.startOAuth.provider} start={continueToOAuth} />
+	{:else if $authProvider.step === 'Initialised' || $authProvider.step === 'Initialising' || $authProvider.step === 'Idle'}
 		<Loading />
 	{:else if $authProvider.step === 'MechanismToChoose'}
 		<!-- TODO? -->
@@ -553,6 +574,7 @@
 	{:else if $authProvider.mechanism.type == 'email'}
 		<Email
 			{authProvider}
+			canCopyLink={!!from.systemBrowser}
 			approval={approvalUI}
 			goingToRedirect={!!from.domainRedirectPublicKey}
 			continueAfterLogin={from.source ? continueAfterLogin : undefined}
@@ -569,6 +591,7 @@
 	{:else if $authProvider.mechanism.type == 'mnemonic'}
 		<Mnemonic
 			{authProvider}
+			canCopyLink={!!from.systemBrowser}
 			approval={approvalUI}
 			goingToRedirect={!!from.domainRedirectPublicKey}
 			continueAfterLogin={from.source ? continueAfterLogin : undefined}

@@ -8,6 +8,7 @@
 	import type {ApprovalUI} from '../approval';
 	import AfterSignIn from '../ui/AfterSignIn.svelte';
 	import Heading from '../ui/Heading.svelte';
+	import CopyLink from '../ui/CopyLink.svelte';
 	import Screen from '../ui/Screen.svelte';
 	import {BIG} from '../ui/sizes';
 	import Waiting from '../ui/Waiting.svelte';
@@ -20,12 +21,15 @@
 		continueAfterLogin,
 		goingToRedirect,
 		cancel,
+		canCopyLink = false,
 	}: {
 		authProvider: AuthProvider;
 		approval: ApprovalUI;
 		goingToRedirect?: boolean;
 		continueAfterLogin?: () => void;
 		cancel: (error?: {message: string; cause?: any}) => void;
+		/** this page was opened by a packaged app, whose user may prefer another browser */
+		canCopyLink?: boolean;
 	} = $props();
 
 	let otp: OTP | undefined = $state(undefined);
@@ -85,6 +89,9 @@
 			</div>
 			<Button id="login-submit" type="submit" disabled={submitting} class={BIG}>Continue</Button>
 		</form>
+		{#if canCopyLink}
+			<CopyLink />
+		{/if}
 	</Screen>
 	<!-- TODO -->
 	<!-- {:else if $alchemy.step === 'WaitingForMagicLinkVerification'}
