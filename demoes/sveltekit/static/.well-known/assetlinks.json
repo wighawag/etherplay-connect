@@ -1,0 +1,12 @@
+[
+	{
+		"relation": ["delegate_permission/common.handle_all_urls"],
+		"target": {
+			"namespace": "android_app",
+			"package_name": "dev.pagurus.hello_sign_in",
+			"sha256_cert_fingerprints": [
+				"6D:30:A4:B6:9B:B5:61:C8:4E:27:49:C5:CB:F9:27:51:0D:C8:CE:29:71:E1:0A:0A:28:14:05:FE:3F:4F:59:C8"
+			]
+		}
+	}
+]
