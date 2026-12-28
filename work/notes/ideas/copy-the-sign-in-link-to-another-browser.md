@@ -17,7 +17,7 @@ A packaged app opens the wallet host in the user's DEFAULT browser. Their wallet
 
 The link already says where the answer goes, and both ways back are properties of the device, not of the browser. Tried on 2026-12-28: a link taken from the app and opened in Chrome, with Firefox the default, signed the app in through the app link. Loopback works from any browser of the machine for the same reason.
 
-What is missing is small: `systemBrowser` hands the URL to `open` only, so the connection would expose it (on the `PopupLaunched` state, for instance) and the app would show a copy button beside Cancel. Not tried: a wallet's built-in browser. Some keep every https address to themselves and may ignore the `intent:` link of the bridge page's button too.
+This part is built: the `PopupLaunched` state has the link as `signInUrl`, and pagurus' `examples/hello-sign-in` shows a copy button beside Cancel. Not tried: a wallet's built-in browser. Some keep every https address to themselves and may ignore the `intent:` link of the bridge page's button too.
 
 ## Returning by hand, for another device or a browser that cannot open the app
 
@@ -29,4 +29,4 @@ So, if it is built: only as a fallback after the automatic return failed, never 
 
 ## Suggested order
 
-Expose the link and a copy button. Try wallets' built-in browsers once the host has a wallet mechanism (see `browser-wallets-through-the-host-for-packaged-apps.md`), since before that such a browser adds nothing. Consider the manual return only if they turn out not to open the app.
+Expose the link and a copy button (done). Try wallets' built-in browsers once the host has a wallet mechanism (see `browser-wallets-through-the-host-for-packaged-apps.md`), since before that such a browser adds nothing. Consider the manual return only if they turn out not to open the app.

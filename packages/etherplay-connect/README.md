@@ -625,7 +625,7 @@ The connection follows a state machine with these primary steps:
 | `WalletChosen`               | Wallet picked for reads only: no accounts requested, signing refused (`targetStep: 'WalletChosen'`) |
 | `WalletConnected`            | Wallet connected (target for `WalletConnected` mode)                                                |
 | `WaitingForSignature`        | Waiting for user to sign message                                                                    |
-| `PopupLaunched`              | Popup opened for social login                                                                       |
+| `PopupLaunched`              | Popup opened for social login (with `systemBrowser`: `signInUrl` is the page opened in the browser) |
 | `SignedIn`                   | Fully authenticated with session account                                                            |
 
 ### Where a failed attempt comes to rest

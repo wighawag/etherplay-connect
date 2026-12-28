@@ -196,9 +196,13 @@ export function createSystemBrowserLauncher<T, C>(browser: SystemBrowser, storag
 				forget(id);
 				return;
 			}
-			await browser.open(urlObject.toString());
+			// Given out before the browser opens, which is when an app that shows it has a use for it, and not
+			// before the attempt is stored: from here on, an answer can come from any browser of the device.
+			const signInUrl = urlObject.toString();
+			_store.set({launched: false, closed: false, resolved: false, url: signInUrl});
+			await browser.open(signInUrl);
 			if (!settled) {
-				_store.set({launched: true, closed: false, resolved: false});
+				_store.set({launched: true, closed: false, resolved: false, url: signInUrl});
 			}
 		}
 

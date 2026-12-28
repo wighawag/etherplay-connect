@@ -202,10 +202,39 @@ describe('signing in through the system browser', () => {
 		expect(popupOpen).not.toHaveBeenCalled();
 		expect(fake.opened[0].searchParams.get('signingOrigin')).toBe('https://game.example');
 		expect(fake.opened[0].searchParams.get('domain-redirect-public-key')).toBeTruthy();
-		expect(state.step).toBe('PopupLaunched');
+		// The very page that was opened, for a "copy the link" button, and only while it is waited for.
+		await vi.waitFor(() => expect(state).toMatchObject({step: 'PopupLaunched', popupClosed: false}));
+		expect((state as {signInUrl?: string}).signInUrl).toBe(fake.opened[0].toString());
 		connection.cancel();
 		await connecting;
 		expect(state.step).toBe('Idle');
+		expect('signInUrl' in state).toBe(false);
 		expect(fake.listeners.size).toBe(0);
+	});
+
+	it('connection: each attempt has its own link, there before the browser has opened', async () => {
+		const opened: string[] = [];
+		const fake = fakeBrowser((url) => {
+			opened.push(url);
+			return new Promise(() => {});
+		});
+		const connection = createConnection({
+			walletHost: 'https://wallet.example.com',
+			chainInfo,
+			autoConnect: false,
+			systemBrowser: fake.browser,
+		});
+		let state!: Connection<any>;
+		connection.subscribe((v) => (state = v));
+		const links: (string | undefined)[] = [];
+		for (const n of [1, 2]) {
+			const connecting = connection.connect({type: 'email', email: undefined, mode: 'otp'});
+			await vi.waitFor(() => expect(opened.length).toBe(n));
+			links.push((state as {signInUrl?: string}).signInUrl);
+			connection.cancel();
+			await connecting;
+		}
+		expect(links).toEqual(opened);
+		expect(links[0]).not.toBe(links[1]);
 	});
 });

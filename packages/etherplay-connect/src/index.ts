@@ -541,6 +541,12 @@ type ConnectionSteps<WalletProviderType, WS = WalletState<WalletProviderType>> =
 			wallet: undefined;
 			popupClosed: boolean;
 			mechanism: AuthMechanism;
+			/**
+			 * With `systemBrowser` only: the page that was opened in the user's default browser, for the app
+			 * to offer as "copy the link" to a user whose wallet is in another browser OF THE SAME DEVICE.
+			 * It is good for this attempt alone, and the answer comes back to the app by itself.
+			 */
+			signInUrl?: string;
 	  }
 	// If the user has chosen to use web3-wallet there might be multi-choice for it
 	| {
@@ -1285,6 +1291,9 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	 * a loopback origin, so to get the accounts of its website it sets `signingOrigin` to the
 	 * website's. With an app link (`systemBrowser.returnOrigin`) the app asks as the website and that is
 	 * all; otherwise the website's entry at the wallet host must name the loopback origin.
+	 *
+	 * While it waits, `PopupLaunched` has the page's address as `signInUrl`, for a "copy the link"
+	 * button: an answer from any browser of the device comes back the same way.
 	 *
 	 * An answer that arrives after the app was restarted still signs in: the store goes to `SignedIn`,
 	 * unless the user signed in otherwise meanwhile.
@@ -3519,6 +3528,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 								...$connection,
 								popupClosed: true,
 							});
+						} else if ($popup.url && $popup.url !== $connection.signInUrl) {
+							set({...$connection, signInUrl: $popup.url});
 						}
 					}
 				});
