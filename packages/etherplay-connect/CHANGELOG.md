@@ -1,5 +1,12 @@
 # @etherplay/connect
 
+## 0.25.2
+
+### Patch Changes
+
+- Updated dependencies [ed38b18]
+  - @etherplay/connect-core@0.11.0
+
 ## 0.25.1
 
 ### Patch Changes

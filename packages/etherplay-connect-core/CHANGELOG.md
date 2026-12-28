@@ -1,5 +1,11 @@
 # @etherplay/connect-core
 
+## 0.11.0
+
+### Minor Changes
+
+- ed38b18: The wallet host refuses an OAuth callback for a sign-in that was not started in the same browser. `buildOAuthCallbackUrl` takes the `state` from the new `startOAuthState`, and a callback is checked with `isOAuthStateKnown`.
+
 ## 0.10.1
 
 ### Patch Changes
