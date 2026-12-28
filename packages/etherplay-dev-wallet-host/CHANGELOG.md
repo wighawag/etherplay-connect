@@ -1,5 +1,11 @@
 # @etherplay/dev-wallet-host
 
+## 0.5.1
+
+### Patch Changes
+
+- 086eabe: For a packaged app (`systemBrowser`), the wallet host offers its link for another browser of the device, and asks before it leaves for Google or Facebook. Ordinary popups are unchanged.
+
 ## 0.5.0
 
 ### Minor Changes
