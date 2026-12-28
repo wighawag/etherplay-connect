@@ -57,11 +57,17 @@
 			signingOrigin: string;
 			requestID: string;
 			domainRedirectPublicKey?: string;
+			/** set when this window is the browser of a packaged app, which only the bridge page reaches */
+			systemBrowser?: 'loopback' | 'app-link';
 			canCloseAutomatically: boolean;
 		};
 	} = $props();
 
 	function cancelOnClose() {
+		// A closing page cannot redirect, and the redirect that delivers an answer is itself an unload.
+		if (from.systemBrowser) {
+			return;
+		}
 		_cancel();
 	}
 
@@ -246,6 +252,9 @@
 		if (popupParams.has('forceBroadcastChannel')) {
 			bridgeParams.set('forceBroadcastChannel', popupParams.get('forceBroadcastChannel') || '');
 		}
+		if (from.systemBrowser) {
+			bridgeParams.set('system-browser', from.systemBrowser);
+		}
 		const query = bridgeParams.toString() ? `?${bridgeParams.toString()}` : '';
 
 		// `state.ts` already refused anything else; asserted again where it would be executed.
@@ -329,8 +338,21 @@
 			postResultIfNotAlreadyPosted(from.canCloseAutomatically);
 		} else if (from.domainRedirectPublicKey) {
 			// Opener severed: fall back to the encrypted same-origin bridge.
-			const result = await buildResult($authProvider.account);
-			await encryptAndRedirect(result, from.domainRedirectPublicKey, from.windowOrigin, from.requestID);
+			if (outcomeDelivered) {
+				return;
+			}
+			outcomeDelivered = true;
+			try {
+				const result = await buildResult($authProvider.account);
+				await encryptAndRedirect(
+					from.systemBrowser ? {result} : result,
+					from.domainRedirectPublicKey,
+					from.windowOrigin,
+					from.requestID,
+				);
+			} catch (err) {
+				couldNotReturn(err);
+			}
 		} else {
 			// No opener and no bridge configured: keep existing behavior
 			// (will surface the closed-popup UX on the parent side).
@@ -418,6 +440,12 @@
 	// hears contradicts the true one.
 	let resultPosted = false;
 	let outcomeDelivered = false;
+	let deliveryError = $state<string | undefined>(undefined);
+	function couldNotReturn(err: unknown) {
+		console.error('could not return to the app', err);
+		outcomeDelivered = false;
+		deliveryError = 'Could not return to the app. Close this page and try again from the app.';
+	}
 	async function postResultIfNotAlreadyPosted(closeWindow = false) {
 		if (!from.source) {
 			throw new Error(`no source`);
@@ -466,12 +494,22 @@
 		if (outcomeDelivered) {
 			return;
 		}
+		const toReport = error || refusal || {message: 'canceled', type: 'cancelation'};
 		if (!from.source) {
+			if (from.systemBrowser && from.domainRedirectPublicKey) {
+				outcomeDelivered = true;
+				encryptAndRedirect(
+					{error: $state.snapshot(toReport)},
+					from.domainRedirectPublicKey,
+					from.windowOrigin,
+					from.requestID,
+				).catch(couldNotReturn);
+				return;
+			}
 			window.close();
 			return;
 		}
 		outcomeDelivered = true;
-		const toReport = error || refusal || {message: 'canceled', type: 'cancelation'};
 		if (debug) {
 			console.log('postMessage', {error: toReport, id: from.requestID}, from.windowOrigin);
 		}
@@ -479,6 +517,10 @@
 	}
 	async function cancel(error: any) {
 		_cancel(error);
+		if (from.systemBrowser) {
+			// Leaving through the redirect: closing now would drop the answer.
+			return;
+		}
 		window.close();
 	}
 </script>
@@ -486,7 +528,7 @@
 <div class="relative min-h-dvh w-full">
 	<!-- TODO -->
 	<!-- {#if $authProvider?.error && !$authProvider.error.delay} -->
-	{#if $authProvider.error}
+	{#if $authProvider.error || deliveryError}
 		<!--
 			Laid OVER the screen rather than pushing it down: an error arrives while the keyboard may be
 			up (a rejected code), and moving the input under the keyboard is what the layout avoids.
@@ -494,7 +536,7 @@
 		<div class="fixed inset-x-0 top-0 z-50 mx-auto w-full max-w-sm p-3">
 			<Alert.Root variant="destructive" class="shadow-lg">
 				<TriangleAlertIcon />
-				<Alert.Description>{$authProvider.error.message}</Alert.Description>
+				<Alert.Description>{$authProvider.error?.message ?? deliveryError}</Alert.Description>
 				<!-- {#if !$authProvider.error.timeout}
 					<button onclick={() => acknowledgeError()} id="error-acknowledge">ok</button>
 				{/if} -->

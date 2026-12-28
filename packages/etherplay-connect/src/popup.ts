@@ -13,6 +13,8 @@ export type Popup = {
 	closed: boolean;
 	resolved: boolean;
 	error?: Error;
+	/** The page the user signs in on. Only from the system browser launcher, see `PopupLaunched`. */
+	url?: string;
 };
 
 export type PopupPromise<T> = ReturnType<typeof createStorePromise<T, Popup, Readable<Popup> & {cancel: () => void}>>;

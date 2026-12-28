@@ -29,6 +29,8 @@ export const CARRIED_THROUGH_OAUTH = [
 	 * situation the bridge exists for.
 	 */
 	'domain-redirect-public-key',
+	/** the app is packaged and waits outside this browser: every answer goes through the bridge */
+	'system-browser',
 	'eruda',
 	'debug',
 	'log',

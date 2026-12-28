@@ -9,7 +9,7 @@
 				font-family: system-ui, sans-serif;
 				padding: 16px;
 			}
-			#open-app {
+			.open-app {
 				display: block;
 				margin-top: 24px;
 				padding: 16px;
@@ -96,7 +96,10 @@
 				// names the app the website itself vouches for, so no other app can be handed the answer.
 				function offerTheApp() {
 					var status = document.getElementById('status');
-					var answer = window.location.hash.slice(1);
+					// Rebuilt from its parts: whoever made the link wrote the fragment, and an `intent:` URL has its
+					// own syntax there.
+					var answer = new URLSearchParams({data: data, iv: iv, pubKey: pubKey, id: id}).toString();
+					var offered = [];
 					history.replaceState(null, '', window.location.pathname);
 					status.textContent = 'Go back to the app to finish signing in.';
 					fetch('/.well-known/assetlinks.json')
@@ -106,11 +109,14 @@
 						.then(function (statements) {
 							statements.forEach(function (statement) {
 								var name = statement.target && statement.target.package_name;
-								if (!/^[A-Za-z0-9_.]+$/.test(name || '')) {
+								var opensLinks =
+									(statement.relation || []).indexOf('delegate_permission/common.handle_all_urls') !== -1;
+								if (!opensLinks || !/^[A-Za-z0-9_.]+$/.test(name || '') || offered.indexOf(name) !== -1) {
 									return;
 								}
+								offered.push(name);
 								var link = document.createElement('a');
-								link.id = 'open-app';
+								link.className = 'open-app';
 								link.textContent = 'Open the app';
 								link.href =
 									'intent://' +

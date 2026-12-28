@@ -15,6 +15,7 @@ import {writable} from 'sveltore';
 // services that receive the publication signature run, so keeping only what it accepts is the point.
 import {recoverAccount, type PublicKeySet} from 'delegated-identity';
 import {createPopupLauncher, type PopupPromise} from './popup.js';
+import {createSystemBrowserLauncher, type SystemBrowser} from './system-browser.js';
 import {withTimeout, WalletTimeoutError} from './utils.js';
 import {
 	fromEntropyKeyToMnemonic,
@@ -156,6 +157,8 @@ export type OtherPermissionDeclaration = {
  * through.
  */
 export type PermissionDeclaration = DelegationPermissionDeclaration | OtherPermissionDeclaration;
+
+export type {SystemBrowser};
 
 export type PopupSettings = {
 	walletHost: string;
@@ -538,6 +541,12 @@ type ConnectionSteps<WalletProviderType, WS = WalletState<WalletProviderType>> =
 			wallet: undefined;
 			popupClosed: boolean;
 			mechanism: AuthMechanism;
+			/**
+			 * With `systemBrowser` only: the page that was opened in the user's default browser, for the app
+			 * to offer as "copy the link" to a user whose wallet is in another browser OF THE SAME DEVICE.
+			 * It is good for this attempt alone, and the answer comes back to the app by itself.
+			 */
+			signInUrl?: string;
 	  }
 	// If the user has chosen to use web3-wallet there might be multi-choice for it
 	| {
@@ -936,6 +945,10 @@ const WALLET_HOST_WITHOUT_DATA_SECRET_MESSAGE =
 	'the wallet host is out of date: it returned an account without a data secret, sign-in refused';
 
 function reasonForHostRefusal(refusal: {type?: string} | undefined): ConnectionFailureReason {
+	if (refusal?.type === 'system-browser-unavailable') {
+		// Local: the host was never reached.
+		return 'failed';
+	}
 	return refusal?.type === 'cross-origin-blocked' ? 'cross-origin-blocked' : 'host-refused';
 }
 
@@ -1196,6 +1209,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	prioritizeWalletProvider?: boolean;
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
+	systemBrowser?: SystemBrowser;
 	storagePrefix?: string;
 	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', true>;
@@ -1218,6 +1232,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	prioritizeWalletProvider?: boolean;
 	requestsPerSecond?: number;
 	domainRedirectBridge?: boolean;
+	systemBrowser?: SystemBrowser;
 	storagePrefix?: string;
 	rememberSignedInAccounts?: boolean;
 }): ConnectionStore<WalletProviderType, 'SignedIn', false>;
@@ -1271,6 +1286,24 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	// for the oauth-redirection flow. Requires hosting `_etherplay_accounts.html`
 	// on the parent origin.
 	domainRedirectBridge?: boolean;
+	/**
+	 * Run the hosted sign-ins (email, oauth, mnemonic) in the user's own browser instead of a popup,
+	 * for an app packaged in a WebView. See `SystemBrowser`.
+	 *
+	 * Requires `_etherplay_accounts.html` at the root of the app's origin, and a wallet host that
+	 * knows the `system-browser` parameter: an older one never answers. A packaged app is served from
+	 * a loopback origin, so to get the accounts of its website it sets `signingOrigin` to the
+	 * website's. With an app link (`systemBrowser.returnOrigin`) the app asks as the website and that is
+	 * all; otherwise the website's entry at the wallet host must name the loopback origin.
+	 *
+	 * While it waits, `PopupLaunched` has the page's address as `signInUrl`, for a "copy the link"
+	 * button: an answer from any browser of the device comes back the same way.
+	 *
+	 * An answer that arrives after the app was restarted still signs in: the store goes to `SignedIn`,
+	 * in place of an account restored from storage, unless the user has meanwhile chosen another way
+	 * to connect, cancelled or disconnected.
+	 */
+	systemBrowser?: SystemBrowser;
 	// Namespace this connection's persisted state (both `localStorage` and `sessionStorage`).
 	// A page may run several connections at once. The typical case is a player connection
 	// (`targetStep: 'SignedIn'`) plus a separate payment connection
@@ -2461,6 +2494,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if ($connection.step !== 'WalletConnected' && $connection.step !== 'WaitingForSignature') {
 			throw new Error(`invalid step: ${$connection.step}, needs to be WalletConnected`);
 		}
+		systemBrowserLauncher?.abandon();
 		// The sign-in's own choice, when it makes one, for this sign-in only: without it, whatever the
 		// last `connect()` set (after an auto-connect on load, no choice at all). Kept out of `remember`
 		// so a sign-in that fails leaves the next one to the connect's choice, not to this one.
@@ -3045,6 +3079,10 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		if (!internal?.followsRemembered) {
 			remember = !(options?.doNotStoreLocally || false);
 			connectSaidDoNotStore = options?.doNotStoreLocally === true;
+			// Another way in was chosen. A bare connect only shows the picker, which an answer still ends.
+			if (mechanism) {
+				systemBrowserLauncher?.abandon();
+			}
 		}
 		// It follows the wallet's current account the way `useCurrentAccount` does: if the user has moved
 		// on again before the accounts are read, to whatever the wallet is on, never to a picker that would
@@ -3446,7 +3484,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				let decryptKeyPair: CryptoKeyPair | undefined;
 				let domainRedirectPublicKeyB64: string | undefined;
 				const isOauthRedirection = mechanism.type === 'oauth' && !mechanism.usePopup;
-				if (
+				if (settings.systemBrowser) {
+					// The encrypted return is the ONLY way back here, so failing to set it up is a failure to
+					// sign in rather than a missing fallback.
+					decryptKeyPair = await generateEcdhKeyPair();
+					domainRedirectPublicKeyB64 = await exportPublicKeyB64(decryptKeyPair.publicKey);
+				} else if (
 					settings.domainRedirectBridge &&
 					isOauthRedirection &&
 					typeof window !== 'undefined' &&
@@ -3495,6 +3538,8 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 								...$connection,
 								popupClosed: true,
 							});
+						} else if ($popup.url && $popup.url !== $connection.signInUrl) {
+							set({...$connection, signInUrl: $popup.url});
 						}
 					}
 				});
@@ -4246,6 +4291,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	function disconnect() {
+		systemBrowserLauncher?.abandon();
 		// An explicit disconnect forgets the account it disconnects, in memory too. See
 		// `rememberSignedInAccounts`.
 		const disconnecting =
@@ -4304,6 +4350,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 			setError({message: `failed to get wallet ${walletName}`, reason: 'failed'});
 			return;
 		}
+		systemBrowserLauncher?.abandon();
 		// Clear old wallet watchers if switching from a previously chosen/connected wallet.
 		// The provider is deliberately left on the wrapper until the new one replaces it
 		// (below or, on failure, via setConnectionFailure's teardown), so reads do not flap
@@ -4396,6 +4443,12 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 	}
 
 	const popupLauncher = createPopupLauncher<OriginAccount>();
+	const systemBrowserLauncher = settings.systemBrowser
+		? createSystemBrowserLauncher<OriginAccount, {mechanism: AuthMechanism; remember: boolean}>(
+				settings.systemBrowser,
+				`${storagePrefix}__system_browser_attempt`,
+			)
+		: undefined;
 
 	function connectViaPopup(popupSettings: PopupSettings) {
 		let popupURL = new URL(`${popupSettings.walletHost}/login/`);
@@ -4494,6 +4547,19 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 		for (const entryToAdd of entriesToAdd) {
 			popupURL.searchParams.append(entryToAdd[0], entryToAdd[1]);
 		}
+		if (systemBrowserLauncher && popupSettings.decryptKeyPair) {
+			return systemBrowserLauncher.launchPopup(popupURL.toString(), {
+				decryptKeyPair: popupSettings.decryptKeyPair,
+				context: {
+					// Stored, so without the phrase a mnemonic mechanism may carry.
+					mechanism:
+						popupSettings.mechanism.type === 'mnemonic'
+							? {type: 'mnemonic', mnemonic: '', index: undefined}
+							: popupSettings.mechanism,
+					remember,
+				},
+			});
+		}
 		return popupLauncher.launchPopup(popupURL.toString(), {
 			fullWindow,
 			decryptKeyPair: popupSettings.decryptKeyPair,
@@ -4502,6 +4568,7 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 
 	function cancel() {
 		popup?.cancel();
+		systemBrowserLauncher?.abandon();
 		deleteLastWallet();
 		// Landing on Idle drops the wallet from the state, and `set` tears it down with it.
 		set({step: 'Idle', wallet: undefined, loading: false, wallets: $connection.wallets});
@@ -5086,6 +5153,26 @@ export function createConnection<WalletProviderType = UnderlyingEthereumProvider
 				handler(event);
 			}),
 	};
+
+	systemBrowserLauncher?.resume(async (result, context, stillWanted) => {
+		// The same checks as the attempt it finishes, see `connect`. An account that is signed in here was
+		// only restored from storage: the user asked for this one after it, and anything they asked for
+		// since has abandoned this.
+		const account = withoutEntropyKey(result);
+		if (!(await isCurrentOriginAccount(account, {publicationRequired: true})) || !stillWanted()) {
+			return;
+		}
+		set({
+			step: 'SignedIn',
+			account,
+			mechanism: context.mechanism,
+			wallets: $connection.wallets,
+			wallet: undefined,
+		});
+		if (context.remember) {
+			saveOriginAccount(account);
+		}
+	});
 
 	return store as ConnectionStore<WalletProviderType, TargetStep, boolean>;
 }
