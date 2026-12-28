@@ -1,5 +1,12 @@
 # @etherplay/openfort
 
+## 0.5.12
+
+### Patch Changes
+
+- Updated dependencies [08e8cac]
+  - @etherplay/connect-core@0.10.1
+
 ## 0.5.11
 
 ### Patch Changes

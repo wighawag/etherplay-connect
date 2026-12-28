@@ -1,5 +1,12 @@
 # @etherplay/connect
 
+## 0.25.1
+
+### Patch Changes
+
+- Updated dependencies [08e8cac]
+  - @etherplay/connect-core@0.10.1
+
 ## 0.25.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @etherplay/connect-core
 
+## 0.10.1
+
+### Patch Changes
+
+- 08e8cac: The wallet host refuses an `origin` parameter that is not exactly an http(s) origin (`webOrigin` in `@etherplay/connect-core`), and only its development build contains the `?eruda` debug loader.
+
 ## 0.10.0
 
 ### Minor Changes

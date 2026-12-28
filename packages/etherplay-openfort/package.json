@@ -1,6 +1,6 @@
 {
 	"name": "@etherplay/openfort",
-	"version": "0.5.11",
+	"version": "0.5.12",
 	"description": "Openfort implementation of the AuthProvider interface for etherplay-connect",
 	"keywords": [
 		"ethereum",
